@@ -1,208 +1,323 @@
-import io
-import joblib
-import re
-import pdfplumber
+# main.py
+# API FastAPI — Analyse de CVs et scoring d'experts avec pondération personnalisable
+# Démarrer avec : uvicorn main:app --reload --port 8001
+
 from fastapi import FastAPI, UploadFile, File, HTTPException, Form
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
-from typing import Optional, List, Dict, Any
-from extract_cv import extract_info
+import joblib
+import numpy as np
+import os
+import shutil
+import uuid
 
-app = FastAPI(title="CV Analyzer API")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+from extract_cv import extraire_infos_cv
+from score_expert import calculer_score
 
-# Chargement du modèle
-model = joblib.load("best_model.pkl")
+app = FastAPI(
+    title="IA CV API",
+    description="API d'analyse de CVs et scoring d'experts avec pondération dynamique",
+    version="1.2.0"
+)
 
-# Configuration par défaut
-score_config = {
-    "poids_competences": 8,
-    "poids_experience": 5,
-    "bonus_diplome": 15,
-    "seuil_accepte": 70,
-    "seuil_pending": 40,
-    "age_min": 18,
-    "age_max": 60,
-    "sexe_prefere": "tous",
-    "localisations_acceptees": ["Toute la Tunisie"],
-    "experience_min_ans": 0
-}
+# CORS pour permettre les appels depuis le frontend (admin)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
-class ConfigUpdate(BaseModel):
-    poids_competences: Optional[int] = None
-    poids_experience: Optional[int] = None
-    bonus_diplome: Optional[int] = None
-    seuil_accepte: Optional[int] = None
-    seuil_pending: Optional[int] = None
-    age_min: Optional[int] = None
-    age_max: Optional[int] = None
-    sexe_prefere: Optional[str] = None
-    localisations_acceptees: Optional[List[str]] = None
-    experience_min_ans: Optional[int] = None
+# ── Chargement des modèles au démarrage ───────────────────
+model_categorie = None
+model_scoring   = None
 
-def clean_text(text):
-    text = re.sub(r'\s+', ' ', text.lower())
-    text = re.sub(r'[^a-zA-Z\s]', ' ', text)
-    stop = {"the","a","an","and","or","but","in","on","at","to","for","of","with","by","from","is","was","are","were"}
-    return " ".join([w for w in text.split() if w not in stop and len(w) > 2])
+try:
+    model_categorie = joblib.load("best_model.pkl")
+    print("✅ best_model.pkl chargé (catégories CV)")
+except Exception as e:
+    print(f"⚠️ best_model.pkl non disponible : {e}")
 
-def extract_pdf_text(file_bytes):
-    text = ""
-    with pdfplumber.open(io.BytesIO(file_bytes)) as pdf:
-        for page in pdf.pages:
-            text += (page.extract_text() or "") + " "
-    return text.strip()
+try:
+    model_scoring = joblib.load("model_scoring.pkl")
+    print("✅ model_scoring.pkl chargé (scoring experts)")
+except Exception as e:
+    print(f"⚠️ model_scoring.pkl non disponible : {e}")
 
-def score_cv(info, ville, age_min, age_max, exp_min, sexe, skills):
-    score = 0
-    details = {}
+# Dossier temporaire
+os.makedirs("uploads/temp", exist_ok=True)
 
-    # Ville 20 points
-    if ville:
-        v = (info.get("ville") or "").lower()
-        if ville.lower() in v:
-            score += 20
-            details["ville"] = 20
-        else:
-            details["ville"] = 0
-    else:
-        score += 20
-        details["ville"] = 20
 
-    # Age 20 points
-    age = info.get("age")
-    if age and (age_min or age_max):
-        ok = True
-        if age_min and age < age_min:
-            ok = False
-        if age_max and age > age_max:
-            ok = False
-        pts = 20 if ok else 0
-        score += pts
-        details["age"] = pts
-    else:
-        score += 20
-        details["age"] = 20
-
-    # Experience 25 points
-    exp = info.get("experience") or 0
-    if exp_min:
-        if exp >= exp_min:
-            pts = 25
-            score += pts
-            details["experience"] = pts
-        elif exp >= exp_min - 1:
-            pts = 15
-            score += pts
-            details["experience"] = pts
-        else:
-            details["experience"] = 0
-    else:
-        score += 25
-        details["experience"] = 25
-
-    # Skills 25 points
-    skills_list = [s.strip() for s in skills.split(",") if s.strip()] if skills else []
-    if skills_list:
-        cv_skills = [s.lower() for s in (info.get("skills") or [])]
-        matches = [s for s in skills_list if s.lower() in cv_skills]
-        pts = int((len(matches) / len(skills_list)) * 25)
-        score += pts
-        details["skills"] = pts
-    else:
-        score += 25
-        details["skills"] = 25
-
-    # Sexe 10 points
-    if sexe and sexe.lower() not in ["tous", ""]:
-        if sexe.lower() == (info.get("sexe") or "").lower():
-            score += 10
-            details["sexe"] = 10
-        else:
-            details["sexe"] = 0
-    else:
-        score += 10
-        details["sexe"] = 10
-
-    score_final = min(score, 100)
-
-    return {
-        "score_final": score_final,
-        "details_score": details,
-        "recommandation": "ACCEPTER" if score_final >= 60 else "REFUSER",
-        "niveau": "Excellent" if score_final >= 80 else "Bon" if score_final >= 60 else "Moyen" if score_final >= 40 else "Faible"
-    }
-
+# ═══════════════════════════════════════════════════════════
+# ENDPOINT 1 : Santé
+# ═══════════════════════════════════════════════════════════
 @app.get("/")
 def root():
-    return {"message": "CV Analyzer API is running"}
+    return {
+        "status": "ok",
+        "modeles": {
+            "categorie": model_categorie is not None,
+            "scoring":   model_scoring is not None
+        }
+    }
 
-@app.get("/config")
-async def get_config():
-    """Récupère la configuration actuelle"""
-    return score_config
 
-@app.post("/config")
-async def update_config(config: ConfigUpdate):
-    """Met à jour la configuration"""
-    for key, value in config.dict().items():
-        if value is not None:
-            score_config[key] = value
-    return {"message": "Configuration mise à jour", "config": score_config}
-
+# ═══════════════════════════════════════════════════════════
+# ENDPOINT 2 : Analyse simple d'un CV (avec critères fixes)
+# ═══════════════════════════════════════════════════════════
 @app.post("/analyze-cv")
 async def analyze_cv(
     file: UploadFile = File(...),
-    ville: str = Form(""),
-    age_min: int = Form(0),
-    age_max: int = Form(0),
-    exp_min: int = Form(0),
-    sexe: str = Form("tous"),
-    skills: str = Form(""),
+    ville: str = Form("Tunis"),
+    age_min: int = Form(22),
+    age_max: int = Form(55),
+    exp_min: int = Form(2),
+    sexe: str = Form("tous")
 ):
-    if file.content_type != "application/pdf":
-        raise HTTPException(400, "Le fichier doit etre un PDF")
-    
-    content = await file.read()
-    raw_text = extract_pdf_text(content)
-    
-    if len(raw_text) < 50:
-        raise HTTPException(400, "PDF illisible ou vide")
+    """
+    Upload un CV en PDF.
+    Retourne : catégorie détectée, score, décision, détails.
+    """
+    if not file.filename.endswith(".pdf"):
+        raise HTTPException(400, "Seuls les fichiers PDF sont acceptés")
 
-    cleaned = clean_text(raw_text)
-    
-    # Prédiction du modèle
+    temp_path = f"uploads/temp/{uuid.uuid4()}.pdf"
+    with open(temp_path, "wb") as f:
+        shutil.copyfileobj(file.file, f)
+
     try:
-        category = model.predict([cleaned])[0]
-        confidence = float(max(model.predict_proba([cleaned])[0]))
-    except:
-        category = "EXPERT"
-        confidence = 0.5
-    
-    SEUIL_CONFIANCE = 0.35
-    if confidence < SEUIL_CONFIANCE:
-        category = "AUTRE / NON RECONNU"
-    
-    info = extract_info(raw_text)
-    resultat = score_cv(info, ville, age_min, age_max, exp_min, sexe, skills)
+        infos = extraire_infos_cv(temp_path)
+        criteres = {
+            "ville": ville,
+            "age_min": age_min,
+            "age_max": age_max,
+            "exp_min": exp_min,
+            "sexe": sexe
+        }
+        scoring = calculer_score(infos, criteres)
 
-    # Utiliser la configuration globale pour les seuils
-    final_recommandation = "ACCEPTER" if resultat["score_final"] >= score_config["seuil_accepte"] else "REFUSER"
+        categorie = None
+        if model_categorie and infos.get("texte_brut"):
+            try:
+                categorie = model_categorie.predict([infos["texte_brut"]])[0]
+            except Exception:
+                pass
 
+        return {
+            "fichier":   file.filename,
+            "infos":     {k: v for k, v in infos.items() if k != "texte_brut"},
+            "categorie": categorie,
+            "scoring":   scoring
+        }
+    finally:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
+
+
+# ═══════════════════════════════════════════════════════════
+# ENDPOINT 3 : Comparer plusieurs experts (avec modèle ML)
+# ═══════════════════════════════════════════════════════════
+@app.post("/compare-experts")
+async def compare_experts(data: dict):
+    if not model_scoring:
+        raise HTTPException(503, "Modèle scoring non disponible")
+
+    experts  = data.get("experts", [])
+    criteres = data.get("criteres", {})
+
+    if not experts:
+        raise HTTPException(400, "Liste 'experts' vide")
+
+    resultats = []
+    for expert in experts:
+        infos = expert.get("infos", {})
+
+        ville_ok  = 1 if infos.get("ville") == criteres.get("ville") else 0
+        age       = infos.get("age") or 0
+        age_ok    = 1 if criteres.get("age_min", 0) <= age <= criteres.get("age_max", 99) else 0
+        exp       = infos.get("experience") or 0
+        exp_ok    = 1 if exp >= criteres.get("exp_min", 0) else 0
+        nb_skills = len(infos.get("skills") or [])
+        sexe_ok   = 1 if criteres.get("sexe", "tous") == "tous" \
+                       or infos.get("sexe") == criteres.get("sexe") else 0
+
+        features = np.array([[ville_ok, age_ok, exp_ok, nb_skills, sexe_ok]])
+        proba    = model_scoring.predict_proba(features)[0][1]
+        score_ml = round(proba * 100, 1)
+
+        resultats.append({
+            "expert_id":  expert.get("id"),
+            "nom":        expert.get("nom"),
+            "score_ml":   score_ml,
+            "decision":   "ACCEPTER" if score_ml >= 70 else "REFUSER",
+            "details": {
+                "ville_ok":  ville_ok,
+                "age_ok":    age_ok,
+                "exp_ok":    exp_ok,
+                "nb_skills": nb_skills,
+                "sexe_ok":   sexe_ok
+            }
+        })
+
+    resultats.sort(key=lambda x: x["score_ml"], reverse=True)
     return {
-        "category": category,
-        "confidence": round(confidence, 3),
-        "is_valid_cv": confidence > 0.5,
-        "email": info.get("email"),
-        "telephone": info.get("telephone"),
-        "age": info.get("age"),
-        "experience": info.get("experience"),
-        "ville": info.get("ville"),
-        "sexe": info.get("sexe"),
-        "skills": info.get("skills"),
-        "skills_found": info.get("skills", []),
-        "score_final": resultat["score_final"],
-        "niveau": resultat["niveau"],
-        "recommandation": final_recommandation,
-        "details_score": resultat["details_score"],
+        "total":      len(resultats),
+        "acceptes":   sum(1 for r in resultats if r["decision"] == "ACCEPTER"),
+        "refuses":    sum(1 for r in resultats if r["decision"] == "REFUSER"),
+        "classement": resultats
     }
+
+
+# ═══════════════════════════════════════════════════════════
+# ENDPOINT 4 : Score manuel (règles métier, sans IA)
+# ═══════════════════════════════════════════════════════════
+@app.post("/score-manuel")
+async def score_manuel(data: dict):
+    infos    = data.get("infos", {})
+    criteres = data.get("criteres", {})
+    resultat = calculer_score(infos, criteres)
+    return resultat
+
+
+# ═══════════════════════════════════════════════════════════
+# ENDPOINT 5 : Score d'un CV avec poids personnalisés
+# (Utilisé par le comparateur multi‑CV de l'admin)
+# ═══════════════════════════════════════════════════════════
+@app.post("/score-cv-with-weights")
+async def score_cv_with_weights(
+    file: UploadFile = File(...),
+    ville_cible: str = Form(""),
+    age_min: int = Form(18),
+    age_max: int = Form(60),
+    exp_min: int = Form(0),
+    sexe_prefere: str = Form("tous"),
+    poids_ville: float = Form(20.0),
+    poids_age: float = Form(20.0),
+    poids_exp: float = Form(25.0),
+    poids_skills: float = Form(25.0),
+    poids_sexe: float = Form(10.0)
+):
+    """
+    Calcule un score pour un CV avec des poids personnalisés pour chaque critère.
+    Endpoint dédié au comparateur de CVs de l'admin.
+    """
+    if not file.filename.endswith(".pdf"):
+        raise HTTPException(400, "Seuls les fichiers PDF sont acceptés")
+
+    temp_path = f"uploads/temp/{uuid.uuid4()}.pdf"
+    with open(temp_path, "wb") as f:
+        shutil.copyfileobj(file.file, f)
+
+    try:
+        infos = extraire_infos_cv(temp_path)
+
+        # Indicateurs binaires
+        ville_ok = 1 if (ville_cible and infos.get("ville") == ville_cible) else (0 if ville_cible else 1)
+        age = infos.get("age") or 0
+        age_ok = 1 if (age_min <= age <= age_max) else 0
+        exp = infos.get("experience") or 0
+        exp_ok = 1 if exp >= exp_min else 0
+        nb_skills = len(infos.get("skills") or [])
+        # Normalisation du nombre de compétences (max 10 compétences pour 100%)
+        nb_skills_norm = min(nb_skills / 10.0, 1.0)
+        sexe_ok = 1 if (sexe_prefere == "tous" or infos.get("sexe") == sexe_prefere) else 0
+
+        # Score brut du modèle de scoring (si disponible)
+        score_brut = None
+        if model_scoring:
+            features = np.array([[ville_ok, age_ok, exp_ok, nb_skills, sexe_ok]])
+            proba = model_scoring.predict_proba(features)[0][1]
+            score_brut = round(proba * 100, 1)
+
+        # Somme des poids
+        somme_poids = poids_ville + poids_age + poids_exp + poids_skills + poids_sexe
+        if somme_poids == 0:
+            somme_poids = 1
+
+        # Score pondéré (sur 100)
+        score_pondere = (
+            (poids_ville / somme_poids) * (ville_ok * 100) +
+            (poids_age   / somme_poids) * (age_ok * 100) +
+            (poids_exp   / somme_poids) * (exp_ok * 100) +
+            (poids_skills / somme_poids) * (nb_skills_norm * 100) +
+            (poids_sexe  / somme_poids) * (sexe_ok * 100)
+        )
+        score_pondere = round(score_pondere, 1)
+
+        # Catégorie du CV (via modèle NLP)
+        categorie = None
+        if model_categorie and infos.get("texte_brut"):
+            try:
+                categorie = model_categorie.predict([infos["texte_brut"]])[0]
+            except Exception:
+                pass
+
+        return {
+            "nom_fichier": file.filename,
+            "categorie": categorie,
+            "score_brut": score_brut,
+            "score_pondere": score_pondere,
+            "detail_indicateurs": {
+                "ville_ok": ville_ok,
+                "age_ok": age_ok,
+                "exp_ok": exp_ok,
+                "nb_skills": nb_skills,
+                "sexe_ok": sexe_ok
+            },
+            "poids_utilises": {
+                "ville": poids_ville,
+                "age": poids_age,
+                "exp": poids_exp,
+                "skills": poids_skills,
+                "sexe": poids_sexe
+            },
+            "criteres_fixes": {
+                "ville_cible": ville_cible,
+                "age_min": age_min,
+                "age_max": age_max,
+                "exp_min": exp_min,
+                "sexe_prefere": sexe_prefere
+            },
+            "infos_extraites": {
+                "ville": infos.get("ville"),
+                "age": infos.get("age"),
+                "experience": infos.get("experience"),
+                "skills": infos.get("skills"),
+                "sexe": infos.get("sexe")
+            }
+        }
+    finally:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
+
+
+# ═══════════════════════════════════════════════════════════
+# ENDPOINTS de configuration (pour l'admin)
+# ═══════════════════════════════════════════════════════════
+@app.get("/config")
+async def get_config():
+    """Retourne la configuration actuelle (poids par défaut)"""
+    return {
+        "poids_competences": 8,
+        "poids_experience": 5,
+        "bonus_diplome": 15,
+        "seuil_accepte": 70,
+        "seuil_pending": 40,
+        "age_min": 18,
+        "age_max": 60,
+        "sexe_prefere": "tous",
+        "localisations_acceptees": ["Toute la Tunisie"],
+        "experience_min_ans": 0
+    }
+
+@app.post("/config")
+async def update_config(config: dict):
+    """Sauvegarde la configuration (simulation)"""
+    print("Configuration reçue :", config)
+    # Ici vous pouvez sauvegarder dans un fichier JSON ou une base de données
+    return {"status": "ok", "message": "Configuration sauvegardée (simulation)"}
+
+
+# ── Démarrage (si exécuté directement) ─────────────────────
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8001)

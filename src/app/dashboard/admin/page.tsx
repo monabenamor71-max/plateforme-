@@ -1,4 +1,4 @@
- "use client";
+"use client";
 
 import React, { useEffect, useState, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
@@ -10,11 +10,12 @@ import {
   FaMapMarkerAlt, FaPhone, FaStar, FaVideo,
   FaEnvelope as FaEnvelopeIcon, FaMapMarkerAlt as FaMapIcon,
   FaFileAlt, FaChalkboardTeacher, FaPodcast, FaSpinner,
-  FaChartBar, FaChartPie, FaFilter, FaDownload,
+  FaChartBar, FaChartPie, FaFilter, FaDownload, FaBalanceScale,
+  FaCheckSquare, FaSquare, FaMedal,
 } from "react-icons/fa";
 
 const BASE = "http://localhost:3001";
-const FASTAPI_BASE = "http://localhost:8000";
+const FASTAPI_BASE = "http://localhost:8001";
 
 type Tab =
   | "dashboard"
@@ -39,8 +40,6 @@ const C = {
   bg: "#F0F4F8", white: "#FFFFFF",
   text: "#1A2B3C", textSub: "#607080", border: "#DDE3EA",
 };
-
-const PAL = ["#7F77DD","#D85A30","#1D9E75","#378ADD","#BA7517","#D4537E","#639922","#888780","#E24B4A","#0F6E56"];
 
 const VILLE_KEYWORDS = [
   { name: "Tunis", keys: ["tunis","la marsa","ariana","ben arous","manouba","carthage","sidi bou"] },
@@ -383,6 +382,7 @@ function FilterableBarChart({
   );
 }
 
+// ===================== DASHBOARD =====================
 function BIDashboardView({ experts, startups, temoignages, demandes, formations, podcasts, articles, setTab, isOnline }: any) {
   const [expertVilleSelections, setExpertVilleSelections] = useState<string[]>([]);
   const [expertDomaineSelections, setExpertDomaineSelections] = useState<string[]>([]);
@@ -477,34 +477,34 @@ function BIDashboardView({ experts, startups, temoignages, demandes, formations,
   }, [demandes]);
 
   function CheckboxFilter({ options, selected, onChange, color }: any) {
-  const allSelected = selected.length === 0 || selected.length === options.length;
-  const toggleAll = () => { if (allSelected) onChange([]); else onChange([...options]); };
-  const toggleOne = (opt: string) => {
-    if (selected.includes(opt)) onChange(selected.filter(s => s !== opt));
-    else onChange([...selected, opt]);
-  };
-  return (
-    <div style={{ background: "#F8FAFC", borderRadius: 12, border: `1px solid ${C.border}`, padding: "12px 14px", marginBottom: 12 }}>
-      {/* LIGNE SUPPRIMÉE - plus de texte "Filtrer par..." */}
-      <label style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8, cursor: "pointer" }}>
-        <input type="checkbox" checked={allSelected} onChange={toggleAll} style={{ accentColor: color, width: 14, height: 14, cursor: "pointer" }} />
-        <span style={{ fontSize: 12.5, fontWeight: allSelected ? 700 : 500, color: allSelected ? color : C.text }}>Tous</span>
-      </label>
-      <div style={{ height: 1, background: C.border, margin: "6px 0 8px" }} />
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 12px" }}>
-        {options.map((opt: string) => {
-          const isChecked = selected.length === 0 || selected.includes(opt);
-          return (
-            <label key={opt} style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
-              <input type="checkbox" checked={isChecked} onChange={() => toggleOne(opt)} style={{ accentColor: color, width: 13, height: 13, cursor: "pointer" }} />
-              <span style={{ fontSize: 12, color: isChecked ? C.text : C.textSub }}>{opt}</span>
-            </label>
-          );
-        })}
+    const allSelected = selected.length === 0 || selected.length === options.length;
+    const toggleAll = () => { if (allSelected) onChange([]); else onChange([...options]); };
+    const toggleOne = (opt: string) => {
+      if (selected.includes(opt)) onChange(selected.filter(s => s !== opt));
+      else onChange([...selected, opt]);
+    };
+    return (
+      <div style={{ background: "#F8FAFC", borderRadius: 12, border: `1px solid ${C.border}`, padding: "12px 14px", marginBottom: 12 }}>
+        <label style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8, cursor: "pointer" }}>
+          <input type="checkbox" checked={allSelected} onChange={toggleAll} style={{ accentColor: color, width: 14, height: 14, cursor: "pointer" }} />
+          <span style={{ fontSize: 12.5, fontWeight: allSelected ? 700 : 500, color: allSelected ? color : C.text }}>Tous</span>
+        </label>
+        <div style={{ height: 1, background: C.border, margin: "6px 0 8px" }} />
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 12px" }}>
+          {options.map((opt: string) => {
+            const isChecked = selected.length === 0 || selected.includes(opt);
+            return (
+              <label key={opt} style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+                <input type="checkbox" checked={isChecked} onChange={() => toggleOne(opt)} style={{ accentColor: color, width: 13, height: 13, cursor: "pointer" }} />
+                <span style={{ fontSize: 12, color: isChecked ? C.text : C.textSub }}>{opt}</span>
+              </label>
+            );
+          })}
+        </div>
       </div>
-    </div>
-  );
-}
+    );
+  }
+  
   const FilterableBarChartWithCheckbox = ({ id, title, allData, filteredData, xKey, yKey, color, filterTitle, filterOptions, selectedFilters, onFilterChange }: any) => {
     const chartRef = useRef<any>(null);
 
@@ -683,42 +683,11 @@ function BIDashboardView({ experts, startups, temoignages, demandes, formations,
   );
 }
 
+// ===================== MODAL EXPERT DETAIL (UNIQUEMENT EXTRACTION) =====================
 function ModalExpertDetail({ expert, onClose, onValider, onRefuser }: any) {
   const [analyzing, setAnalyzing] = useState(false);
   const [analysisResult, setAnalysisResult] = useState<any>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
-  const [savingConfig, setSavingConfig] = useState(false);
-  const [scoreConfig, setScoreConfig] = useState({
-    poids_competences: 8,
-    poids_experience: 5,
-    bonus_diplome: 15,
-    seuil_accepte: 70,
-    seuil_pending: 40,
-    age_min: 18,
-    age_max: 60,
-    sexe_prefere: "tous",
-    localisations_acceptees: ["Toute la Tunisie"],
-    experience_min_ans: 0,
-  });
-
-  useEffect(() => {
-    fetch(`${FASTAPI_BASE}/config`)
-      .then(r => r.json())
-      .then(data => setScoreConfig(prev => ({ ...prev, ...data })))
-      .catch(() => {});
-  }, []);
-
-  const saveScoreConfig = async () => {
-    setSavingConfig(true);
-    try {
-      await fetch(`${FASTAPI_BASE}/config`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(scoreConfig),
-      });
-    } catch {}
-    setSavingConfig(false);
-  };
 
   const handleAnalyzeCV = async () => {
     if (!expert.cv) {
@@ -729,19 +698,20 @@ function ModalExpertDetail({ expert, onClose, onValider, onRefuser }: any) {
     setAnalysisError(null);
     try {
       const cvRes = await fetch(`${BASE}/uploads/cv/${expert.cv}`);
-      const blob  = await cvRes.blob();
-      const file  = new File([blob], expert.cv, { type: "application/pdf" });
-      const fd    = new FormData();
-      fd.append("file",    file);
-      fd.append("ville",   scoreConfig.localisations_acceptees.includes("Toute la Tunisie") ? "" : (scoreConfig.localisations_acceptees[0] || ""));
-      fd.append("age_min", String(scoreConfig.age_min || 0));
-      fd.append("age_max", String(scoreConfig.age_max || 0));
-      fd.append("exp_min", String(scoreConfig.experience_min_ans || 0));
-      fd.append("sexe",    scoreConfig.sexe_prefere || "tous");
-      fd.append("skills",  "");
+      const blob = await cvRes.blob();
+      const file = new File([blob], expert.cv, { type: "application/pdf" });
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("ville", "");
+      fd.append("age_min", "18");
+      fd.append("age_max", "70");
+      fd.append("exp_min", "0");
+      fd.append("sexe", "tous");
+      fd.append("skills", "");
       const r = await fetch(`${FASTAPI_BASE}/analyze-cv`, { method: "POST", body: fd });
       if (!r.ok) throw new Error("Erreur analyse");
-      setAnalysisResult(await r.json());
+      const data = await r.json();
+      setAnalysisResult(data);
     } catch (err: any) {
       setAnalysisError(err.message || "Erreur réseau");
     }
@@ -750,7 +720,7 @@ function ModalExpertDetail({ expert, onClose, onValider, onRefuser }: any) {
 
   return (
     <div className="modal-bg" onClick={onClose}>
-      <div className="modal" style={{ maxWidth: 780 }} onClick={(e: any) => e.stopPropagation()}>
+      <div className="modal" style={{ maxWidth: 700 }} onClick={(e: any) => e.stopPropagation()}>
         <div style={{ background: `linear-gradient(135deg, ${C.sidebar}, ${C.tealD})`, padding: "22px 26px", borderRadius: "20px 20px 0 0" }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
@@ -763,7 +733,7 @@ function ModalExpertDetail({ expert, onClose, onValider, onRefuser }: any) {
                 <div style={{ color: C.teal, fontSize: 12, marginTop: 2 }}>{expert.domaine || "Expert"}</div>
               </div>
             </div>
-            <button onClick={onClose} style={{ background: "rgba(255,255,255,.15)", border: "none", borderRadius: 10, width: 36, height: 36, cursor: "pointer", color: "#fff", fontSize: 16, display: "flex", alignItems: "center", justifyContent: "center" }}>×</button>
+            <button onClick={onClose} style={{ background: "rgba(255,255,255,.15)", border: "none", borderRadius: 10, width: 36, height: 36, cursor: "pointer", color: "#fff", fontSize: 16 }}>×</button>
           </div>
         </div>
         <div style={{ padding: "22px 26px", maxHeight: "75vh", overflowY: "auto" }}>
@@ -798,263 +768,107 @@ function ModalExpertDetail({ expert, onClose, onValider, onRefuser }: any) {
             </div>
           )}
 
-          {(expert.cv || expert.cv_text) && (
-            <div style={{ marginBottom: 16 }}>
-              <div style={{ fontWeight: 700, fontSize: 13, color: C.text, marginBottom: 12 }}>Configuration scoring</div>
-              <div style={{ background: "#F8FAFC", border: `1px solid ${C.border}`, borderRadius: 12, padding: "14px 16px", marginBottom: 14 }}>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 10 }}>
-                  {[
-                    { key: "poids_competences", label: "Points par competence", min: 1, max: 20 },
-                    { key: "poids_experience", label: "Points par annee exp.", min: 1, max: 20 },
-                    { key: "bonus_diplome", label: "Bonus diplome", min: 0, max: 30 },
-                    { key: "seuil_accepte", label: "Seuil accepter", min: 50, max: 100 },
-                  ].map(field => (
-                    <div key={field.key}>
-                      <label style={{ fontSize: 10, fontWeight: 700, color: C.textSub, textTransform: "uppercase", display: "block", marginBottom: 4 }}>{field.label}</label>
-                      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                        <input type="range" min={field.min} max={field.max} value={(scoreConfig as any)[field.key]} onChange={e => setScoreConfig((prev: any) => ({ ...prev, [field.key]: parseInt(e.target.value) }))} style={{ flex: 1, accentColor: C.teal }} />
-                        <span style={{ background: C.tealL, color: C.tealD, borderRadius: 6, padding: "2px 8px", fontSize: 12, fontWeight: 800, minWidth: 36, textAlign: "center" }}>{(scoreConfig as any)[field.key]}</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 10 }}>
-                  <div>
-                    <label style={{ fontSize: 10, fontWeight: 700, color: C.textSub, textTransform: "uppercase", display: "block", marginBottom: 4 }}>Age minimum</label>
-                    <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                      <input type="range" min={18} max={50} value={scoreConfig.age_min} onChange={e => setScoreConfig(prev => ({ ...prev, age_min: parseInt(e.target.value) }))} style={{ flex: 1, accentColor: C.teal }} />
-                      <span style={{ background: C.tealL, color: C.tealD, borderRadius: 6, padding: "2px 8px", fontSize: 12, fontWeight: 800, minWidth: 36, textAlign: "center" }}>{scoreConfig.age_min}</span>
-                    </div>
-                  </div>
-                  <div>
-                    <label style={{ fontSize: 10, fontWeight: 700, color: C.textSub, textTransform: "uppercase", display: "block", marginBottom: 4 }}>Age maximum</label>
-                    <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                      <input type="range" min={25} max={70} value={scoreConfig.age_max} onChange={e => setScoreConfig(prev => ({ ...prev, age_max: parseInt(e.target.value) }))} style={{ flex: 1, accentColor: C.teal }} />
-                      <span style={{ background: C.tealL, color: C.tealD, borderRadius: 6, padding: "2px 8px", fontSize: 12, fontWeight: 800, minWidth: 36, textAlign: "center" }}>{scoreConfig.age_max}</span>
-                    </div>
-                  </div>
-                </div>
-                <div style={{ marginBottom: 10 }}>
-                  <label style={{ fontSize: 10, fontWeight: 700, color: C.textSub, textTransform: "uppercase", display: "block", marginBottom: 4 }}>Experience minimum (annees)</label>
-                  <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                    <input type="range" min={0} max={20} value={scoreConfig.experience_min_ans} onChange={e => setScoreConfig(prev => ({ ...prev, experience_min_ans: parseInt(e.target.value) }))} style={{ flex: 1, accentColor: C.teal }} />
-                    <span style={{ background: C.tealL, color: C.tealD, borderRadius: 6, padding: "2px 8px", fontSize: 12, fontWeight: 800, minWidth: 36, textAlign: "center" }}>{scoreConfig.experience_min_ans} ans</span>
-                  </div>
-                </div>
-                <div style={{ marginBottom: 10 }}>
-                  <label style={{ fontSize: 10, fontWeight: 700, color: C.textSub, textTransform: "uppercase", display: "block", marginBottom: 6 }}>Sexe prefere</label>
-                  <div style={{ display: "flex", gap: 8 }}>
-                    {["tous", "homme", "femme"].map(s => (
-                      <button key={s} type="button" onClick={() => setScoreConfig(prev => ({ ...prev, sexe_prefere: s }))} style={{ flex: 1, padding: "7px", border: `1.5px solid ${scoreConfig.sexe_prefere === s ? C.teal : C.border}`, borderRadius: 8, background: scoreConfig.sexe_prefere === s ? C.tealL : "#fff", color: scoreConfig.sexe_prefere === s ? C.tealD : C.textSub, fontWeight: scoreConfig.sexe_prefere === s ? 700 : 500, cursor: "pointer", fontFamily: "inherit", fontSize: 12, textTransform: "capitalize" }}>
-                        {s === "tous" ? "Tous" : s === "homme" ? "Homme" : "Femme"}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div style={{ marginBottom: 10 }}>
-                  <label style={{ fontSize: 10, fontWeight: 700, color: C.textSub, textTransform: "uppercase", display: "block", marginBottom: 6 }}>Localisations acceptees</label>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                    {["Toute la Tunisie", "Tunis", "Sfax", "Sousse", "Bizerte", "Nabeul", "Gabes"].map(loc => (
-                      <button key={loc} type="button" onClick={() => {
-                        const locs = scoreConfig.localisations_acceptees;
-                        if (loc === "Toute la Tunisie") setScoreConfig(prev => ({ ...prev, localisations_acceptees: ["Toute la Tunisie"] }));
-                        else {
-                          const filtered = locs.filter(l => l !== "Toute la Tunisie");
-                          if (filtered.includes(loc)) setScoreConfig(prev => ({ ...prev, localisations_acceptees: filtered.filter(l => l !== loc) }));
-                          else setScoreConfig(prev => ({ ...prev, localisations_acceptees: [...filtered, loc] }));
-                        }
-                      }} style={{ padding: "5px 10px", border: `1.5px solid ${scoreConfig.localisations_acceptees.includes(loc) ? C.teal : C.border}`, borderRadius: 8, background: scoreConfig.localisations_acceptees.includes(loc) ? C.tealL : "#fff", color: scoreConfig.localisations_acceptees.includes(loc) ? C.tealD : C.textSub, fontWeight: scoreConfig.localisations_acceptees.includes(loc) ? 700 : 500, cursor: "pointer", fontFamily: "inherit", fontSize: 11 }}>
-                        {loc}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <button onClick={saveScoreConfig} disabled={savingConfig} style={{ width: "100%", padding: "8px", background: C.teal, color: "#fff", border: "none", borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>{savingConfig ? "Sauvegarde..." : "Sauvegarder la formule"}</button>
+          <div style={{ marginBottom: 16 }}>
+            <div style={{ fontWeight: 800, fontSize: 14, color: C.text, marginBottom: 14 }}>Analyse du CV</div>
+            <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 16 }}>
+              <button
+                onClick={handleAnalyzeCV}
+                disabled={analyzing}
+                style={{
+                  background: analyzing ? "#E2E8F0" : "linear-gradient(135deg, #1D9E75, #0F6E56)",
+                  color: analyzing ? C.textSub : "#fff",
+                  border: "none", borderRadius: 11, padding: "9px 20px",
+                  fontSize: 12.5, fontWeight: 700, cursor: analyzing ? "not-allowed" : "pointer",
+                  fontFamily: "inherit",
+                }}
+              >
+                {analyzing ? "Analyse en cours..." : "Analyser le CV"}
+              </button>
+            </div>
+
+            {analysisError && (
+              <div style={{ background: C.redL, border: `1px solid ${C.red}30`, borderRadius: 12, padding: "12px 16px", fontSize: 13, color: C.red, marginBottom: 14 }}>
+                {analysisError}
               </div>
+            )}
 
-              {/* SECTION ANALYSE CV SANS ICONES */}
-              <div style={{ marginBottom: 16 }}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
-                  <div>
-                    <div style={{ fontWeight: 800, fontSize: 14, color: C.text }}>Analyse automatique du CV</div>
-                    <div style={{ fontSize: 11, color: C.textSub, marginTop: 1 }}>Modele GradientBoosting · Extraction IA</div>
-                  </div>
-                  <button
-                    onClick={handleAnalyzeCV}
-                    disabled={analyzing}
-                    style={{
-                      background: analyzing ? "#E2E8F0" : "linear-gradient(135deg, #1D9E75, #0F6E56)",
-                      color: analyzing ? C.textSub : "#fff",
-                      border: "none", borderRadius: 11, padding: "9px 20px",
-                      fontSize: 12.5, fontWeight: 700, cursor: analyzing ? "not-allowed" : "pointer",
-                      fontFamily: "inherit",
-                      boxShadow: analyzing ? "none" : "0 4px 14px rgba(29,158,117,.35)",
-                      transition: "all .2s",
-                    }}
-                  >
-                    {analyzing ? "Analyse en cours..." : "Analyser le CV"}
-                  </button>
-                </div>
+            {analyzing && (
+              <div style={{ background: "#F8FAFC", borderRadius: 16, padding: "32px 24px", textAlign: "center", border: `1px solid ${C.border}` }}>
+                <div style={{ width: 44, height: 44, border: `4px solid ${C.teal}20`, borderTop: `4px solid ${C.teal}`, borderRadius: "50%", animation: "spin .8s linear infinite", margin: "0 auto 16px" }} />
+                <div style={{ fontWeight: 700, fontSize: 15, color: C.text, marginBottom: 6 }}>Analyse en cours...</div>
+                <div style={{ fontSize: 12.5, color: C.textSub }}>Extraction des données du CV</div>
+              </div>
+            )}
 
-                {analysisError && (
-                  <div style={{ background: C.redL, border: `1px solid ${C.red}30`, borderRadius: 12, padding: "12px 16px", fontSize: 13, color: C.red, marginBottom: 14 }}>
-                    {analysisError}
-                  </div>
-                )}
-
-                {analyzing && (
-                  <div style={{ background: "#F8FAFC", borderRadius: 16, padding: "32px 24px", textAlign: "center", border: `1px solid ${C.border}`, marginBottom: 14 }}>
-                    <div style={{ width: 44, height: 44, border: `4px solid ${C.teal}20`, borderTop: `4px solid ${C.teal}`, borderRadius: "50%", animation: "spin .8s linear infinite", margin: "0 auto 16px" }} />
-                    <div style={{ fontWeight: 700, fontSize: 15, color: C.text, marginBottom: 6 }}>Analyse en cours...</div>
-                    <div style={{ fontSize: 12.5, color: C.textSub }}>Extraction des donnees · Calcul du score · Recommandation</div>
-                  </div>
-                )}
-
-                {analysisResult && !analyzing && (
-                  <div style={{ border: `1.5px solid ${C.border}`, borderRadius: 18, overflow: "hidden" }}>
-                    <div style={{
-                      background: analysisResult.recommandation === "ACCEPTER"
-                        ? "linear-gradient(135deg, #E8F5E9, #F1F8E9)"
-                        : "linear-gradient(135deg, #FFEBEE, #FFF3E0)",
-                      padding: "20px 22px",
-                      borderBottom: `1px solid ${C.border}`,
-                      display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 16,
-                    }}>
-                      <div>
-                        <div style={{ fontWeight: 900, fontSize: 19, color: analysisResult.recommandation === "ACCEPTER" ? C.green : C.red, letterSpacing: "-0.5px" }}>
-                          Recommandation : {analysisResult.recommandation === "ACCEPTER" ? "ACCEPTER" : "REFUSER"}
+            {analysisResult && !analyzing && (
+              <div style={{ border: `1.5px solid ${C.border}`, borderRadius: 18, overflow: "hidden" }}>
+                <div style={{ padding: "18px 20px" }}>
+                  {analysisResult.infos && (
+                    <>
+                      <div style={{ marginBottom: 16 }}>
+                        <div style={{ fontSize: 10, fontWeight: 700, color: C.textSub, textTransform: "uppercase", letterSpacing: "1px", marginBottom: 10 }}>
+                          Informations extraites du CV
                         </div>
-                        <div style={{ fontSize: 12, color: C.textSub, marginTop: 4, display: "flex", gap: 12, flexWrap: "wrap" }}>
-                          {analysisResult.confidence && (
-                            <span>Confiance : <strong style={{ color: analysisResult.recommandation === "ACCEPTER" ? C.greenM : C.red }}>{(analysisResult.confidence * 100).toFixed(0)}%</strong></span>
-                          )}
-                          {analysisResult.category && (
-                            <span>Categorie : <strong style={{ color: C.text }}>{analysisResult.category}</strong></span>
-                          )}
+                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                          {[
+                            { label: "Email", val: analysisResult.infos.email },
+                            { label: "Téléphone", val: analysisResult.infos.telephone },
+                            { label: "Ville", val: analysisResult.infos.ville },
+                            { label: "Âge", val: analysisResult.infos.age ? `${analysisResult.infos.age} ans` : null },
+                            { label: "Expérience", val: analysisResult.infos.experience ? `${analysisResult.infos.experience} ans` : null },
+                            { label: "Sexe", val: analysisResult.infos.sexe },
+                          ].filter(r => r.val).map((row, i) => (
+                            <div key={i} style={{ background: "#F8FAFC", borderRadius: 10, padding: "10px 12px", border: `1px solid ${C.border}` }}>
+                              <div style={{ fontSize: 9.5, fontWeight: 700, color: C.textSub, textTransform: "uppercase", marginBottom: 3 }}>{row.label}</div>
+                              <div style={{ fontSize: 13, fontWeight: 700, color: C.text }}>{row.val}</div>
+                            </div>
+                          ))}
                         </div>
                       </div>
 
-                      <div style={{ textAlign: "center" }}>
-                        <svg width={86} height={86} viewBox="0 0 86 86">
-                          <circle cx={43} cy={43} r={36} fill="none" stroke="#E2E8F0" strokeWidth={8} />
-                          <circle
-                            cx={43} cy={43} r={36} fill="none"
-                            stroke={analysisResult.recommandation === "ACCEPTER" ? C.greenM : C.red}
-                            strokeWidth={8}
-                            strokeDasharray={`${((analysisResult.score_final || 0) / 100) * 226.2} 226.2`}
-                            strokeLinecap="round"
-                            transform="rotate(-90 43 43)"
-                            style={{ transition: "stroke-dasharray 1.2s ease" }}
-                          />
-                          <text x={43} y={39} textAnchor="middle" style={{ fontSize: 20, fontWeight: 900, fill: analysisResult.recommandation === "ACCEPTER" ? C.greenM : C.red }}>{analysisResult.score_final ?? 0}</text>
-                          <text x={43} y={53} textAnchor="middle" style={{ fontSize: 10, fill: C.textSub, fontWeight: 600 }}>/100</text>
-                        </svg>
-                        <div style={{ fontSize: 10, fontWeight: 700, color: C.textSub, textTransform: "uppercase", letterSpacing: "0.8px", marginTop: 2 }}>Score Global</div>
-                      </div>
-                    </div>
-
-                    <div style={{ padding: "18px 20px" }}>
-                      {[
-                        { label: "Email", val: analysisResult.email },
-                        { label: "Telephone", val: analysisResult.telephone },
-                        { label: "Ville", val: analysisResult.ville },
-                        { label: "Age", val: analysisResult.age ? `${analysisResult.age} ans` : null },
-                        { label: "Experience", val: analysisResult.experience ? `${analysisResult.experience} ans` : null },
-                        { label: "Sexe", val: analysisResult.sexe },
-                      ].filter(r => r.val).length > 0 && (
-                        <div style={{ marginBottom: 16 }}>
-                          <div style={{ fontSize: 10, fontWeight: 700, color: C.textSub, textTransform: "uppercase", letterSpacing: "1px", marginBottom: 10 }}>Informations extraites</div>
-                          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
-                            {[
-                              { label: "Email", val: analysisResult.email },
-                              { label: "Telephone", val: analysisResult.telephone },
-                              { label: "Ville", val: analysisResult.ville },
-                              { label: "Age", val: analysisResult.age ? `${analysisResult.age} ans` : null },
-                              { label: "Experience", val: analysisResult.experience ? `${analysisResult.experience} ans` : null },
-                              { label: "Sexe", val: analysisResult.sexe },
-                            ].filter(r => r.val).map((row, i) => (
-                              <div key={i} style={{ background: "#F8FAFC", borderRadius: 10, padding: "10px 12px", border: `1px solid ${C.border}` }}>
-                                <div style={{ fontSize: 9.5, fontWeight: 700, color: C.textSub, textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: 3 }}>
-                                  {row.label}
-                                </div>
-                                <div style={{ fontSize: 13, fontWeight: 700, color: C.text }}>{row.val}</div>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {(analysisResult.skills || analysisResult.skills_found || []).length > 0 && (
+                      {analysisResult.infos.skills && analysisResult.infos.skills.length > 0 && (
                         <div style={{ marginBottom: 16 }}>
                           <div style={{ fontSize: 10, fontWeight: 700, color: C.textSub, textTransform: "uppercase", letterSpacing: "1px", marginBottom: 10 }}>
-                            Competences detectees — {(analysisResult.skills || analysisResult.skills_found || []).length} trouvee(s)
+                            Compétences détectées ({analysisResult.infos.skills.length})
                           </div>
                           <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                            {(analysisResult.skills || analysisResult.skills_found || []).map((skill: string, idx: number) => (
-                              <span key={idx} style={{ background: `linear-gradient(135deg, ${C.tealL}, #E0F7FA)`, borderRadius: 8, padding: "5px 12px", fontSize: 11.5, fontWeight: 700, color: C.tealD, border: `1px solid ${C.teal}25` }}>
+                            {analysisResult.infos.skills.map((skill: string, idx: number) => (
+                              <span key={idx} style={{ background: C.tealL, borderRadius: 8, padding: "5px 12px", fontSize: 11.5, fontWeight: 700, color: C.tealD, border: `1px solid ${C.teal}25` }}>
                                 {skill}
                               </span>
                             ))}
                           </div>
                         </div>
                       )}
+                    </>
+                  )}
 
-                      {analysisResult.details_score && Object.keys(analysisResult.details_score).length > 0 && (
-                        <div style={{ marginBottom: 16 }}>
-                          <div style={{ fontSize: 10, fontWeight: 700, color: C.textSub, textTransform: "uppercase", letterSpacing: "1px", marginBottom: 10 }}>
-                            Detail du score
-                          </div>
-                          <div style={{ background: "#F8FAFC", borderRadius: 12, padding: "14px 16px", border: `1px solid ${C.border}`, display: "flex", flexDirection: "column", gap: 10 }}>
-                            {Object.entries(analysisResult.details_score).map(([key, val]: any, i: number) => {
-                              const numVal = Number(val) || 0;
-                              const maxPts = 30;
-                              const pct = Math.min(numVal / maxPts * 100, 100);
-                              const barColor = pct >= 70 ? C.greenM : pct >= 40 ? C.amber : C.red;
-                              return (
-                                <div key={key}>
-                                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5 }}>
-                                    <span style={{ fontSize: 12, color: C.text, fontWeight: 600, textTransform: "capitalize" }}>
-                                      {key.replace(/_/g, " ")}
-                                    </span>
-                                    <span style={{ fontSize: 12, fontWeight: 800, color: barColor }}>{val} pts</span>
-                                  </div>
-                                  <div style={{ background: "#E2E8F0", borderRadius: 99, height: 7, overflow: "hidden" }}>
-                                    <div style={{ background: `linear-gradient(90deg, ${barColor}, ${barColor}BB)`, height: 7, borderRadius: 99, width: `${pct}%`, transition: "width 1s ease" }} />
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
-
-                      {expert.statut === "en_attente" && (
-                        <div style={{ background: "linear-gradient(135deg, #F8FAFC, #EFF3F7)", borderRadius: 14, padding: "16px 18px", border: `1.5px solid ${C.border}` }}>
-                          <div style={{ fontSize: 10, fontWeight: 700, color: C.textSub, textTransform: "uppercase", letterSpacing: "1px", marginBottom: 12 }}>
-                            Decision finale de l'administrateur
-                          </div>
-                          <div style={{ display: "flex", gap: 10 }}>
-                            <button className="btn btn-red" style={{ flex: 1, justifyContent: "center", padding: "10px", fontSize: 13 }} onClick={() => onRefuser(expert.id)}>
-                              Refuser l'expert
-                            </button>
-                            <button className="btn btn-green" style={{ flex: 1, justifyContent: "center", padding: "10px", fontSize: 13 }} onClick={() => onValider(expert.id)}>
-                              Accepter l'expert
-                            </button>
-                          </div>
-                        </div>
-                      )}
+                  {expert.statut === "en_attente" && (
+                    <div style={{ background: "linear-gradient(135deg, #F8FAFC, #EFF3F7)", borderRadius: 14, padding: "16px 18px", border: `1.5px solid ${C.border}` }}>
+                      <div style={{ fontSize: 10, fontWeight: 700, color: C.textSub, textTransform: "uppercase", letterSpacing: "1px", marginBottom: 12 }}>
+                        Décision finale de l'administrateur
+                      </div>
+                      <div style={{ display: "flex", gap: 10 }}>
+                        <button className="btn btn-red" style={{ flex: 1, justifyContent: "center", padding: "10px", fontSize: 13 }} onClick={() => onRefuser(expert.id)}>
+                          Refuser l'expert
+                        </button>
+                        <button className="btn btn-green" style={{ flex: 1, justifyContent: "center", padding: "10px", fontSize: 13 }} onClick={() => onValider(expert.id)}>
+                          Accepter l'expert
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </div>
     </div>
   );
 }
 
+// ===================== MODAL STARTUP DETAIL =====================
 function ModalStartupDetail({startup,onClose,onValider,onRefuser}:any){
   return(
     <div className="modal-bg" onClick={onClose}>
@@ -1099,6 +913,7 @@ function ModalStartupDetail({startup,onClose,onValider,onRefuser}:any){
   );
 }
 
+// ===================== AUTRES MODALES (inchangées) =====================
 function resolveExpertChoisi(demande:any,experts:any[]):any|null{
   if(!demande) return null;
   for(const key of['expert_choisi','expert_assigne','expert_selectionne','expert','chosenExpert']){
@@ -1935,8 +1750,271 @@ function ModalPodcastValidation({podcast,onClose,onValider,onRefuser}:any){
   );
 }
 
-function UtilisateursView({ startups, experts, onValiderStartup, onRefuserStartup, onValiderExpert, onRefuserExpert, onSetSelectedStartup, onSetSelectedExpert, modificationsAtt, onValiderModification, onRefuserModification }: any) {
+// ===================== COMPARATEUR MULTI CV (sans compétences requises) =====================
+function MultiCVComparator({ experts, onClose, token }: { experts: any[], onClose: () => void, token: string }) {
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [results, setResults] = useState<any[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [weightConfig, setWeightConfig] = useState({
+    ville: 20,
+    age: 20,
+    exp: 25,
+    skills: 25,
+    sexe: 10,
+  });
+  const [criteres, setCriteres] = useState({
+    ville_cible: "",
+    age_min: 22,
+    age_max: 55,
+    exp_min: 2,
+    sexe_prefere: "tous",
+  });
+  const [filterDomaine, setFilterDomaine] = useState("");
+  const [filterVille, setFilterVille] = useState("");
+
+  const domaines = [...new Set(experts.map(e => e.domaine).filter(Boolean))];
+  const villes = [...new Set(experts.map(e => detectVille(e.localisation || "")))];
+
+  const filteredExperts = experts.filter(e => {
+    if (filterDomaine && e.domaine !== filterDomaine) return false;
+    if (filterVille && detectVille(e.localisation || "") !== filterVille) return false;
+    return true;
+  });
+
+  const handleToggleSelect = (id: number) => {
+    setSelectedIds(prev => prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]);
+  };
+
+  const handleSelectAll = () => {
+    if (selectedIds.length === filteredExperts.length) setSelectedIds([]);
+    else setSelectedIds(filteredExperts.map(e => e.id));
+  };
+
+  const analyseCV = async (expert: any) => {
+    if (!expert.cv) return null;
+    const cvRes = await fetch(`${BASE}/uploads/cv/${expert.cv}`, { headers: { Authorization: `Bearer ${token}` } });
+    const blob = await cvRes.blob();
+    const file = new File([blob], expert.cv, { type: "application/pdf" });
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("ville_cible", criteres.ville_cible);
+    fd.append("age_min", String(criteres.age_min));
+    fd.append("age_max", String(criteres.age_max));
+    fd.append("exp_min", String(criteres.exp_min));
+    fd.append("sexe_prefere", criteres.sexe_prefere);
+    fd.append("poids_ville", String(weightConfig.ville));
+    fd.append("poids_age", String(weightConfig.age));
+    fd.append("poids_exp", String(weightConfig.exp));
+    fd.append("poids_skills", String(weightConfig.skills));
+    fd.append("poids_sexe", String(weightConfig.sexe));
+    fd.append("skills_requis", "");
+    const res = await fetch(`${FASTAPI_BASE}/score-cv-with-weights`, { method: "POST", body: fd });
+    if (!res.ok) return null;
+    return res.json();
+  };
+
+  const comparer = async () => {
+    if (selectedIds.length === 0) {
+      alert("Sélectionnez au moins un expert");
+      return;
+    }
+    setLoading(true);
+    const selectedExperts = experts.filter(e => selectedIds.includes(e.id));
+    const analysisResults: any[] = [];
+    for (const exp of selectedExperts) {
+      try {
+        const res = await analyseCV(exp);
+        if (res) analysisResults.push({ ...res, expert: exp });
+      } catch (err) {
+        console.error(`Erreur pour ${exp.user?.prenom} ${exp.user?.nom}`, err);
+      }
+    }
+    analysisResults.sort((a, b) => (b.score_pondere || 0) - (a.score_pondere || 0));
+    setResults(analysisResults);
+    setLoading(false);
+  };
+
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <div className="modal" style={{ maxWidth: 1200, maxHeight: "90vh", overflow: "auto" }} onClick={e => e.stopPropagation()}>
+        <div style={{ background: `linear-gradient(135deg, ${C.sidebar}, #E91E63)`, padding: "20px 28px", borderRadius: "20px 20px 0 0", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div>
+            <span style={{ color: "#fff", fontWeight: 800, fontSize: 20 }}>Comparateur multi‑CVs</span>
+            <div style={{ fontSize: 12, color: "rgba(255,255,255,.7)", marginTop: 4 }}>Analyse pondérée des CVs sélectionnés</div>
+          </div>
+          <button onClick={onClose} style={{ background: "rgba(255,255,255,.15)", border: "none", borderRadius: 10, width: 36, height: 36, cursor: "pointer", color: "#fff", fontSize: 18 }}>×</button>
+        </div>
+
+        <div style={{ padding: "24px 28px" }}>
+          <div style={{ background: "#F8FAFC", borderRadius: 16, padding: "20px 24px", marginBottom: 24, border: `1px solid ${C.border}` }}>
+            <div style={{ fontWeight: 700, marginBottom: 16, fontSize: 16, color: C.text }}>🎯 Critères de comparaison</div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600, color: C.textSub, display: "block", marginBottom: 6 }}>Ville cible</label>
+                <select className="inp" value={criteres.ville_cible} onChange={e => setCriteres(prev => ({ ...prev, ville_cible: e.target.value }))}>
+                  <option value="">Toutes</option>
+                  {["Tunis","Sfax","Sousse","Bizerte","Nabeul","Gabes","Kairouan","Gafsa"].map(v => <option key={v}>{v}</option>)}
+                </select>
+              </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600, color: C.textSub, display: "block", marginBottom: 6 }}>Genre préféré</label>
+                <select className="inp" value={criteres.sexe_prefere} onChange={e => setCriteres(prev => ({ ...prev, sexe_prefere: e.target.value }))}>
+                  <option value="tous">Tous</option>
+                  <option value="homme">Homme</option>
+                  <option value="femme">Femme</option>
+                </select>
+              </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600, color: C.textSub, display: "block", marginBottom: 6 }}>Âge minimum</label>
+                <input type="number" className="inp" value={criteres.age_min} onChange={e => setCriteres(prev => ({ ...prev, age_min: parseInt(e.target.value) }))} />
+              </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600, color: C.textSub, display: "block", marginBottom: 6 }}>Âge maximum</label>
+                <input type="number" className="inp" value={criteres.age_max} onChange={e => setCriteres(prev => ({ ...prev, age_max: parseInt(e.target.value) }))} />
+              </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600, color: C.textSub, display: "block", marginBottom: 6 }}>Expérience minimum (années)</label>
+                <input type="number" className="inp" value={criteres.exp_min} onChange={e => setCriteres(prev => ({ ...prev, exp_min: parseInt(e.target.value) }))} />
+              </div>
+            </div>
+
+            <div style={{ fontWeight: 700, marginBottom: 16, fontSize: 16, color: C.text, marginTop: 8 }}>⚙️ Poids des critères (0‑100)</div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(5,1fr)", gap: 16 }}>
+              {Object.entries(weightConfig).map(([key, val]) => (
+                <div key={key}>
+                  <label style={{ fontSize: 12, fontWeight: 600, textTransform: "capitalize", display: "block", marginBottom: 6 }}>{key}</label>
+                  <input type="range" min={0} max={100} step={1} value={val} onChange={e => setWeightConfig(prev => ({ ...prev, [key]: parseInt(e.target.value) }))} style={{ width: "100%" }} />
+                  <div style={{ textAlign: "center", marginTop: 4, fontSize: 12, fontWeight: 700, color: C.teal }}>{val}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ display: "flex", gap: 12, marginBottom: 20, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
+            <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+              <select value={filterDomaine} onChange={e => setFilterDomaine(e.target.value)} className="inp" style={{ width: 160 }}>
+                <option value="">Tous domaines</option>
+                {domaines.map(d => <option key={d}>{d}</option>)}
+              </select>
+              <select value={filterVille} onChange={e => setFilterVille(e.target.value)} className="inp" style={{ width: 160 }}>
+                <option value="">Toutes villes</option>
+                {villes.map(v => <option key={v}>{v}</option>)}
+              </select>
+              <button onClick={handleSelectAll} className="btn btn-gray" style={{ fontSize: 13 }}>{selectedIds.length === filteredExperts.length ? "Désélectionner tout" : "Tout sélectionner"}</button>
+            </div>
+            <button onClick={comparer} disabled={loading} className="btn btn-teal" style={{ padding: "10px 24px", fontSize: 14 }}>
+              {loading ? "Analyse en cours..." : "Comparer les CVs sélectionnés"}
+            </button>
+          </div>
+
+          <div style={{ maxHeight: 320, overflowY: "auto", border: `1px solid ${C.border}`, borderRadius: 12, marginBottom: 28, background: C.white }}>
+            <table style={{ width: "100%", borderCollapse: "collapse" }}>
+              <thead style={{ position: "sticky", top: 0, background: "#F8FAFC", zIndex: 1 }}>
+                <tr style={{ borderBottom: `1px solid ${C.border}` }}>
+                  <th style={{ padding: "12px 16px", width: 40 }}><input type="checkbox" checked={selectedIds.length === filteredExperts.length && filteredExperts.length > 0} onChange={handleSelectAll} /></th>
+                  <th style={{ padding: "12px 16px", textAlign: "left" }}>Expert</th>
+                  <th style={{ padding: "12px 16px", textAlign: "left" }}>Domaine</th>
+                  <th style={{ padding: "12px 16px", textAlign: "left" }}>Ville</th>
+                  <th style={{ padding: "12px 16px", textAlign: "left" }}>CV</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredExperts.map(exp => (
+                  <tr key={exp.id} style={{ borderBottom: `1px solid ${C.border}` }}>
+                    <td style={{ padding: "12px 16px" }}><input type="checkbox" checked={selectedIds.includes(exp.id)} onChange={() => handleToggleSelect(exp.id)} /></td>
+                    <td style={{ padding: "12px 16px" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <Avatar prenom={exp.user?.prenom} nom={exp.user?.nom} size={36} color="#E91E63" />
+                        <div>
+                          <div style={{ fontWeight: 600 }}>{exp.user?.prenom} {exp.user?.nom}</div>
+                          <div style={{ fontSize: 11, color: C.textSub }}>{exp.user?.email}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td style={{ padding: "12px 16px" }}>{exp.domaine || "—"}</td>
+                    <td style={{ padding: "12px 16px" }}>{detectVille(exp.localisation || "")}</td>
+                    <td style={{ padding: "12px 16px" }}>{exp.cv ? <a href={`${BASE}/uploads/cv/${exp.cv}`} target="_blank" style={{ color: C.teal, textDecoration: "none", fontWeight: 500 }}>📄 Voir CV</a> : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {results.length > 0 && (
+            <div>
+              <h3 style={{ marginBottom: 16, fontWeight: 700, fontSize: 18, color: C.text }}>🏆 Classement des CVs</h3>
+              <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                {results.map((r, idx) => (
+                  <div key={idx} style={{ background: idx === 0 ? "linear-gradient(135deg, #FFFBEB, #FFF8E7)" : C.white, border: `1px solid ${idx === 0 ? "#F59E0B" : C.border}`, borderRadius: 16, overflow: "hidden", boxShadow: idx === 0 ? "0 8px 20px rgba(245,158,11,.15)" : "none" }}>
+                    <div style={{ padding: "16px 20px", background: idx === 0 ? "#FEF3C7" : "#FAFCFE", borderBottom: `1px solid ${C.border}` }}>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                          <div style={{ fontSize: 28, fontWeight: 800, width: 50, color: idx === 0 ? "#F59E0B" : C.textSub }}>#{idx+1}</div>
+                          <Avatar prenom={r.expert.user?.prenom} nom={r.expert.user?.nom} size={48} color="#E91E63" />
+                          <div>
+                            <div style={{ fontWeight: 700, fontSize: 16 }}>{r.expert.user?.prenom} {r.expert.user?.nom}</div>
+                            <div style={{ fontSize: 12, color: C.textSub }}>{r.expert.domaine} · {detectVille(r.expert.localisation)}</div>
+                          </div>
+                        </div>
+                        <div style={{ textAlign: "center" }}>
+                          <div style={{ fontSize: 32, fontWeight: 800, color: idx === 0 ? "#F59E0B" : C.teal }}>{Math.round(r.score_pondere)}<span style={{ fontSize: 14, fontWeight: 500 }}>/100</span></div>
+                          <div style={{ fontSize: 11, color: C.textSub }}>score pondéré</div>
+                        </div>
+                      </div>
+                    </div>
+                    <div style={{ padding: "16px 20px", display: "flex", flexDirection: "column", gap: 12 }}>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 12, background: "#F8FAFC", borderRadius: 12, padding: "12px 16px" }}>
+                        {Object.entries(r.detail_indicateurs || {}).map(([k, v]) => (
+                          <div key={k} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                            <span style={{ fontSize: 11, fontWeight: 600, color: C.textSub, textTransform: "capitalize" }}>{k.replace("_ok","")}</span>
+                            <span style={{ fontSize: 13, fontWeight: 700, color: v ? C.green : C.red }}>{v ? "✅" : "❌"}</span>
+                          </div>
+                        ))}
+                      </div>
+
+                      {r.infos_extraites && (
+                        <div style={{ background: "#F1F5F9", borderRadius: 12, padding: "12px 16px" }}>
+                          <div style={{ fontWeight: 700, fontSize: 12, color: C.textSub, marginBottom: 8, textTransform: "uppercase" }}>📄 Informations extraites du CV</div>
+                          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px,1fr))", gap: 8 }}>
+                            <div><span style={{ fontSize: 11, color: C.textSub }}>Email :</span> <span style={{ fontWeight: 500 }}>{r.infos_extraites.email || "—"}</span></div>
+                            <div><span style={{ fontSize: 11, color: C.textSub }}>Téléphone :</span> <span style={{ fontWeight: 500 }}>{r.infos_extraites.telephone || "—"}</span></div>
+                            <div><span style={{ fontSize: 11, color: C.textSub }}>Ville :</span> <span style={{ fontWeight: 500 }}>{r.infos_extraites.ville || "—"}</span></div>
+                            <div><span style={{ fontSize: 11, color: C.textSub }}>Âge :</span> <span style={{ fontWeight: 500 }}>{r.infos_extraites.age ? `${r.infos_extraites.age} ans` : "—"}</span></div>
+                            <div><span style={{ fontSize: 11, color: C.textSub }}>Expérience :</span> <span style={{ fontWeight: 500 }}>{r.infos_extraites.experience ? `${r.infos_extraites.experience} ans` : "—"}</span></div>
+                            <div><span style={{ fontSize: 11, color: C.textSub }}>Sexe :</span> <span style={{ fontWeight: 500 }}>{r.infos_extraites.sexe || "—"}</span></div>
+                          </div>
+                          {r.infos_extraites.skills && r.infos_extraites.skills.length > 0 && (
+                            <div style={{ marginTop: 10 }}>
+                              <div style={{ fontSize: 11, color: C.textSub, marginBottom: 4 }}>Compétences détectées :</div>
+                              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                                {r.infos_extraites.skills.map((s: string, i: number) => (
+                                  <span key={i} style={{ background: C.tealL, padding: "2px 8px", borderRadius: 12, fontSize: 11, fontWeight: 500, color: C.tealD }}>{s}</span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      <button className="btn btn-gray" style={{ alignSelf: "flex-start", fontSize: 11, padding: "4px 12px" }} onClick={() => alert(JSON.stringify(r, null, 2))}>
+                        Voir détails complets
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ===================== VUES PRINCIPALES =====================
+function UtilisateursView({ startups, experts, onValiderStartup, onRefuserStartup, onValiderExpert, onRefuserExpert, onSetSelectedStartup, onSetSelectedExpert, modificationsAtt, onValiderModification, onRefuserModification, token }: any) {
   const [subTab, setSubTab] = useState<"startups" | "experts">("startups");
+  const [showCVComparator, setShowCVComparator] = useState(false);
   const enAttenteStartups = startups.filter((s: any) => s.statut === "en_attente");
   const enAttenteExperts = experts.filter((e: any) => e.statut === "en_attente");
 
@@ -1958,6 +2036,13 @@ function UtilisateursView({ startups, experts, onValiderStartup, onRefuserStartu
           </button>
         </div>
         <div style={{ padding: "20px" }}>
+          {subTab === "experts" && (
+            <div style={{ marginBottom: 16, display: "flex", justifyContent: "flex-end" }}>
+              <button className="btn btn-teal" onClick={() => setShowCVComparator(true)} style={{ gap: 8 }}>
+                <FaBalanceScale /> Comparer les CVs des experts
+              </button>
+            </div>
+          )}
           {modificationsAtt.length > 0 && subTab === "experts" && (
             <div style={{ background: C.amberL, border: `1px solid ${C.amber}55`, borderRadius: 14, padding: "16px 20px", marginBottom: 18 }}>
               <div style={{ fontWeight: 700, color: "#92400E", fontSize: 13.5, marginBottom: 11 }}>Modifications en attente ({modificationsAtt.length})</div>
@@ -1995,7 +2080,8 @@ function UtilisateursView({ startups, experts, onValiderStartup, onRefuserStartu
             <DataTable
               title={`Experts — ${experts.length} total · ${enAttenteExperts.length} en attente`}
               columns={[{ key: "user.prenom", label: "Expert", sortable: true }, { key: "user.email", label: "Email", sortable: true }, { key: "domaine", label: "Domaine", sortable: true }, { key: "localisation", label: "Localisation" }, { key: "statut", label: "Statut", sortable: true }, { key: "actions", label: "Actions" }]}
-              data={experts} searchKeys={["user.prenom", "user.nom", "user.email", "domaine", "localisation"]}
+              data={experts}
+              searchKeys={["user.prenom", "user.nom", "user.email", "domaine", "localisation"]}
               filters={[{ key: "statut", label: "Filtrer", options: [{ value: "valide", label: "Valide" }, { value: "en_attente", label: "En attente" }, { value: "refuse", label: "Refuse" }] }]}
               renderRow={(e: any) => (
                 <tr key={e.id}>
@@ -2012,6 +2098,7 @@ function UtilisateursView({ startups, experts, onValiderStartup, onRefuserStartu
           )}
         </div>
       </div>
+      {showCVComparator && <MultiCVComparator experts={experts} token={token} onClose={() => setShowCVComparator(false)} />}
     </div>
   );
 }
@@ -2560,6 +2647,7 @@ function ServicesView({
   );
 }
 
+// ===================== COMPOSANT PRINCIPAL DASHBOARD ADMIN =====================
 export default function DashboardAdmin() {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("dashboard");
@@ -2573,9 +2661,9 @@ export default function DashboardAdmin() {
   const [temoignages, setTemoignages] = useState<any[]>([]);
   const [articles, setArticles] = useState<any[]>([]);
   const [contactMsgs, setContactMsgs] = useState<any[]>([]);
- const [formations, setFormations] = useState<any[]>([]);
-const [podcasts, setPodcasts] = useState<any[]>([]);
-const [demandes, setDemandes] = useState<any[]>([]);
+  const [formations, setFormations] = useState<any[]>([]);
+  const [podcasts, setPodcasts] = useState<any[]>([]);
+  const [demandes, setDemandes] = useState<any[]>([]);
   const [medias, setMedias] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState({ text: "", ok: true });
@@ -2615,18 +2703,14 @@ const [demandes, setDemandes] = useState<any[]>([]);
     if (typeof window === "undefined") return;
     const t = tokenVal();
     if (!t) { router.replace("/connexion"); return; }
-  fetch(`${BASE}/auth/me`, { headers: { Authorization: `Bearer ${t}` } })
-  .then(async res => {
-    console.log("STATUS auth/me:", res.status);  // ← ajoute ici
-    const user = await res.json();
-    console.log("USER reçu:", user);              // ← et ici
-    console.log("ROLE:", user.role);              // ← et ici
-    
-    if (user.role !== "admin") {
-  localStorage.removeItem("access_token"); 
-  router.replace("/connexion"); 
-  return; 
-}
+    fetch(`${BASE}/auth/me`, { headers: { Authorization: `Bearer ${t}` } })
+      .then(async res => {
+        const user = await res.json();
+        if (user.role !== "admin") {
+          localStorage.removeItem("access_token");
+          router.replace("/connexion");
+          return;
+        }
         setRealUser(user);
         loadAll(); loadArticles(); loadContactMessages(); loadFormations(); loadPodcasts(); loadDemandes(); loadMedias();
       })
@@ -2635,15 +2719,7 @@ const [demandes, setDemandes] = useState<any[]>([]);
   }, []);
 
   async function loadAll() { setLoading(true); try { const [e, s, t] = await Promise.all([fetch(`${BASE}/admin/experts?_=${Date.now()}`, { headers: hdr() }).then(r => r.json()), fetch(`${BASE}/admin/startups?_=${Date.now()}`, { headers: hdr() }).then(r => r.json()), fetch(`${BASE}/temoignages/all?_=${Date.now()}`, { headers: hdr() }).then(r => r.json())]); setExperts(Array.isArray(e) ? e : []); setStartups(Array.isArray(s) ? s : []); setTemoignages(Array.isArray(t) ? t : []); } catch { notify("Erreur chargement", false); } setLoading(false); }
-async function loadFormations() {
-  const token = localStorage.getItem("access_token");
-  const res = await fetch("http://localhost:3001/formations/admin/all", {
-    headers: { Authorization: `Bearer ${token}` }
-  });
-  const data = await res.json();
-  console.log("🔍 DATA:", data);
-  setFormations(data);
-}
+  async function loadFormations() { const token = localStorage.getItem("access_token"); const res = await fetch("http://localhost:3001/formations/admin/all", { headers: { Authorization: `Bearer ${token}` } }); const data = await res.json(); setFormations(data); }
   async function loadPodcasts() { try { const r = await fetch(`${BASE}/admin/podcasts/all?_=${Date.now()}`, { headers: hdr() }); let all = r.ok ? await r.json() : []; all = all.filter((p: any) => p.type_media === "video" || !p.type_media); setPodcasts(all); } catch { setPodcasts([]); } }
   async function loadDemandes() { try { const r = await fetch(`${BASE}/demandes-service/all?_=${Date.now()}`, { headers: hdr() }); setDemandes(r.ok ? await r.json() : []); } catch { setDemandes([]); } }
   async function loadArticles() { try { const r = await fetch(`${BASE}/articles/admin/all?_=${Date.now()}`, { headers: hdr() }); if (r.ok) setArticles(await r.json()); } catch { } }
@@ -2680,21 +2756,7 @@ async function loadFormations() {
     } catch { notify("Erreur reseau", false); }
   }
   function getDemandeDomaine(demande: any): string { if (demande.domaine) return demande.domaine; const match = demande.description?.match(/\[Domaine:\s*([^\]]+)\]/i); return match ? match[1] : "Autre"; }
-async function publierFormationExpert(id: number) {
-  try {
-    const r = await fetch(`${BASE}/formations/admin/${id}/publier`, {
-      method: "PATCH",
-      headers: hdrJ()
-    });
-    if (r.ok) {
-      notify("✅ Formation publiée !");
-      setSelectedFormationValidation(null);
-      await loadFormations();
-    }
-  } catch {
-    notify("❌ Erreur", false);
-  }
-}
+  async function publierFormationExpert(id: number) { try { const r = await fetch(`${BASE}/formations/admin/${id}/publier`, { method: "PATCH", headers: hdrJ() }); if (r.ok) { notify("✅ Formation publiée !"); setSelectedFormationValidation(null); await loadFormations(); } } catch { notify("❌ Erreur", false); } }
   async function refuserFormationExpert(id: number) { if (!confirm("Refuser ?")) return; try { let r = await fetch(`${BASE}/formations/admin/${id}/statut`, { method: "PATCH", headers: hdrJ(), body: JSON.stringify({ statut: "refuse" }) }); if (!r.ok) r = await fetch(`${BASE}/formations/expert/statut/${id}`, { method: "PATCH", headers: hdrJ(), body: JSON.stringify({ statut: "refuse" }) }); if (r.ok) { notify("Refusee"); setSelectedFormationValidation(null); await loadFormations(); } else notify("Erreur", false); } catch { notify("Erreur reseau", false); } }
   async function publierPodcastExpert(id: number) { try { let r = await fetch(`${BASE}/admin/podcasts/${id}/statut`, { method: "PATCH", headers: hdrJ(), body: JSON.stringify({ statut: "publie" }) }); if (!r.ok) r = await fetch(`${BASE}/podcasts/admin/${id}/statut`, { method: "PATCH", headers: hdrJ(), body: JSON.stringify({ statut: "publie" }) }); if (r.ok) { notify("Media publie !"); setSelectedPodcastValidation(null); await loadPodcasts(); } else notify("Erreur", false); } catch { notify("Erreur reseau", false); } }
   async function refuserPodcastExpert(id: number) { if (!confirm("Refuser ?")) return; try { let r = await fetch(`${BASE}/admin/podcasts/${id}/statut`, { method: "PATCH", headers: hdrJ(), body: JSON.stringify({ statut: "refuse" }) }); if (!r.ok) r = await fetch(`${BASE}/podcasts/admin/${id}/statut`, { method: "PATCH", headers: hdrJ(), body: JSON.stringify({ statut: "refuse" }) }); if (r.ok) { notify("Refuse"); setSelectedPodcastValidation(null); await loadPodcasts(); } else notify("Erreur", false); } catch { notify("Erreur reseau", false); } }
@@ -2713,7 +2775,7 @@ async function publierFormationExpert(id: number) {
   const temosAttente = temoignages.filter(t => t.statut === "en_attente");
   const msgsNonLus = contactMsgs.filter(m => !m.is_read).length;
   const brouillons = articles.filter(a => a.statut === "brouillon").length;
-const formationsEnAttenteExpert = Array.isArray(formations) ? formations.filter(f => f.statut === "en_attente") : [];
+  const formationsEnAttenteExpert = Array.isArray(formations) ? formations.filter(f => f.statut === "en_attente") : [];
   const podcastsEnAttenteExpert = podcasts.filter(p => p.statut !== "publie" && p.statut !== "archive");
   const totalNotifs = enAttenteExperts.length + enAttenteStartups.length + modificationsAtt.length + temosAttente.length + brouillons + formationsEnAttenteExpert.length + podcastsEnAttenteExpert.length + msgsNonLus + demandes.filter(d => d.statut === "en_attente").length;
 
@@ -2756,7 +2818,7 @@ const formationsEnAttenteExpert = Array.isArray(formations) ? formations.filter(
         .upload-zone{display:block;border:2px dashed ${C.border};border-radius:12px;padding:16px;background:#F8FAFC;cursor:pointer;text-align:center;transition:border-color .2s;}
         .upload-zone:hover{border-color:${C.teal};}
         table{width:100%;border-collapse:collapse;}
-        th{text-align:left;font-size:11px;font-weight:700;color:${C.textSub};text-transform:uppercase;padding:10px 16px;border-bottom:1px solid ${C.border};letter-spacing:.7px;white-space:nowrap;}
+        th{text-align:left;font-size:11px;font-weight:700;color:${C.textSub};textTransform:uppercase;padding:10px 16px;border-bottom:1px solid ${C.border};letter-spacing:.7px;white-space:nowrap;}
         td{padding:12px 16px;border-bottom:1px solid #F6F9FC;font-size:13px;color:${C.text};vertical-align:middle;}
         tr:last-child td{border-bottom:none;}
         tr:hover td{background:#F8FBFE;}
@@ -2887,7 +2949,7 @@ const formationsEnAttenteExpert = Array.isArray(formations) ? formations.filter(
             ) : (
               <div className="fade-in">
                 {tab === "dashboard" && <BIDashboardView experts={experts} startups={startups} temoignages={temoignages} demandes={demandes} formations={formations} podcasts={podcasts} articles={articles} setTab={setTab} isOnline={isOnline} />}
-                {tab === "utilisateurs" && <UtilisateursView startups={startups} experts={experts} onValiderStartup={(id: number) => valider("startups", id)} onRefuserStartup={(id: number) => refuser("startups", id)} onValiderExpert={(id: number) => valider("experts", id)} onRefuserExpert={(id: number) => refuser("experts", id)} onSetSelectedStartup={setSelectedStartup} onSetSelectedExpert={setSelectedExpert} modificationsAtt={modificationsAtt} onValiderModification={validerModification} onRefuserModification={refuserModification} />}
+                {tab === "utilisateurs" && <UtilisateursView startups={startups} experts={experts} token={tokenVal()} onValiderStartup={(id: number) => valider("startups", id)} onRefuserStartup={(id: number) => refuser("startups", id)} onValiderExpert={(id: number) => valider("experts", id)} onRefuserExpert={(id: number) => refuser("experts", id)} onSetSelectedStartup={setSelectedStartup} onSetSelectedExpert={setSelectedExpert} modificationsAtt={modificationsAtt} onValiderModification={validerModification} onRefuserModification={refuserModification} />}
                 {tab === "demandes" && <DemandesStartupsView demandes={demandes} experts={experts} onOpenDemande={(d: any) => { setSelectedDemande(d); }} onLoadDevisForDemande={loadDevisForDemande} />}
                 {tab === "proposition" && <PropositionExpertView formationsEnAttente={formationsEnAttenteExpert} podcastsEnAttente={podcastsEnAttenteExpert} onExaminerFormation={setSelectedFormationValidation} onValiderFormation={publierFormationExpert} onRefuserFormation={refuserFormationExpert} onExaminerPodcast={setSelectedPodcastValidation} onValiderPodcast={publierPodcastExpert} onRefuserPodcast={refuserPodcastExpert} />}
                 {tab === "services" && <ServicesView 
