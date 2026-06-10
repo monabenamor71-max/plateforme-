@@ -10,13 +10,13 @@ import os
 import shutil
 import uuid
 
-from extract_cv import extraire_infos_cv
+from extract_cv import extraire_infos_cv, extraire_photo
 from score_expert import calculer_score
 
 app = FastAPI(
     title="IA CV API",
     description="API d'analyse de CVs et scoring d'experts avec pondération dynamique",
-    version="1.2.0"
+    version="1.3.0"
 )
 
 # CORS pour permettre les appels depuis le frontend (admin)
@@ -114,6 +114,32 @@ async def analyze_cv(
 
 
 # ═══════════════════════════════════════════════════════════
+# ENDPOINT 2bis : Extraire uniquement les infos du CV (sans scoring)
+# ═══════════════════════════════════════════════════════════
+@app.post("/extract-infos-only")
+async def extract_infos_only(file: UploadFile = File(...)):
+    """
+    Extrait uniquement les informations structurées du CV (ville, âge, expérience, compétences, etc.)
+    sans calculer de score ni de catégorie.
+    """
+    if not file.filename.endswith(".pdf"):
+        raise HTTPException(400, "Seuls les fichiers PDF sont acceptés")
+
+    temp_path = f"uploads/temp/{uuid.uuid4()}.pdf"
+    with open(temp_path, "wb") as f:
+        shutil.copyfileobj(file.file, f)
+
+    try:
+        infos = extraire_infos_cv(temp_path)
+        # On retire le texte brut pour alléger la réponse
+        infos_sans_texte = {k: v for k, v in infos.items() if k != "texte_brut"}
+        return infos_sans_texte
+    finally:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
+
+
+# ═══════════════════════════════════════════════════════════
 # ENDPOINT 3 : Comparer plusieurs experts (avec modèle ML)
 # ═══════════════════════════════════════════════════════════
 @app.post("/compare-experts")
@@ -180,7 +206,6 @@ async def score_manuel(data: dict):
 
 # ═══════════════════════════════════════════════════════════
 # ENDPOINT 5 : Score d'un CV avec poids personnalisés
-# (Utilisé par le comparateur multi‑CV de l'admin)
 # ═══════════════════════════════════════════════════════════
 @app.post("/score-cv-with-weights")
 async def score_cv_with_weights(
@@ -197,8 +222,7 @@ async def score_cv_with_weights(
     poids_sexe: float = Form(10.0)
 ):
     """
-    Calcule un score pour un CV avec des poids personnalisés pour chaque critère.
-    Endpoint dédié au comparateur de CVs de l'admin.
+    Calcule un score pour un CV avec des poids personnalisés.
     """
     if not file.filename.endswith(".pdf"):
         raise HTTPException(400, "Seuls les fichiers PDF sont acceptés")
@@ -210,40 +234,33 @@ async def score_cv_with_weights(
     try:
         infos = extraire_infos_cv(temp_path)
 
-        # Indicateurs binaires
         ville_ok = 1 if (ville_cible and infos.get("ville") == ville_cible) else (0 if ville_cible else 1)
         age = infos.get("age") or 0
         age_ok = 1 if (age_min <= age <= age_max) else 0
         exp = infos.get("experience") or 0
         exp_ok = 1 if exp >= exp_min else 0
         nb_skills = len(infos.get("skills") or [])
-        # Normalisation du nombre de compétences (max 10 compétences pour 100%)
         nb_skills_norm = min(nb_skills / 10.0, 1.0)
         sexe_ok = 1 if (sexe_prefere == "tous" or infos.get("sexe") == sexe_prefere) else 0
 
-        # Score brut du modèle de scoring (si disponible)
         score_brut = None
         if model_scoring:
             features = np.array([[ville_ok, age_ok, exp_ok, nb_skills, sexe_ok]])
             proba = model_scoring.predict_proba(features)[0][1]
             score_brut = round(proba * 100, 1)
 
-        # Somme des poids
         somme_poids = poids_ville + poids_age + poids_exp + poids_skills + poids_sexe
         if somme_poids == 0:
             somme_poids = 1
 
-        # Score pondéré (sur 100)
-        score_pondere = (
+        score_pondere = round(
             (poids_ville / somme_poids) * (ville_ok * 100) +
-            (poids_age   / somme_poids) * (age_ok * 100) +
-            (poids_exp   / somme_poids) * (exp_ok * 100) +
+            (poids_age / somme_poids) * (age_ok * 100) +
+            (poids_exp / somme_poids) * (exp_ok * 100) +
             (poids_skills / somme_poids) * (nb_skills_norm * 100) +
-            (poids_sexe  / somme_poids) * (sexe_ok * 100)
+            (poids_sexe / somme_poids) * (sexe_ok * 100), 1
         )
-        score_pondere = round(score_pondere, 1)
 
-        # Catégorie du CV (via modèle NLP)
         categorie = None
         if model_categorie and infos.get("texte_brut"):
             try:
@@ -282,12 +299,79 @@ async def score_cv_with_weights(
                 "age": infos.get("age"),
                 "experience": infos.get("experience"),
                 "skills": infos.get("skills"),
-                "sexe": infos.get("sexe")
+                "sexe": infos.get("sexe"),
+                "certifications": infos.get("certifications"),
+                "langues": infos.get("langues"),
+                "domaine": infos.get("domaine")
             }
         }
     finally:
         if os.path.exists(temp_path):
             os.remove(temp_path)
+
+
+# ═══════════════════════════════════════════════════════════
+# ENDPOINT 6 : Extraction de la photo d'un CV
+# ═══════════════════════════════════════════════════════════
+@app.post("/extract-photo")
+async def extract_photo_endpoint(file: UploadFile = File(...)):
+    """
+    Extrait la photo d'un CV PDF.
+    Retourne la photo en base64 ou une indication qu'aucune photo n'a été trouvée.
+    """
+    if not file.filename.endswith(".pdf"):
+        raise HTTPException(400, "Seuls les fichiers PDF sont acceptés")
+    
+    temp_path = f"uploads/temp/{uuid.uuid4()}.pdf"
+    with open(temp_path, "wb") as f:
+        shutil.copyfileobj(file.file, f)
+    
+    try:
+        result = extraire_photo(temp_path)
+        return result
+    except Exception as e:
+        print(f"Erreur extraction photo: {e}")
+        return {"photo_base64": None, "photo_format": None, "photo_trouvee": False}
+    finally:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
+
+
+# ═══════════════════════════════════════════════════════════
+# ENDPOINT 7 : Score ML direct à partir des features binaires
+# ═══════════════════════════════════════════════════════════
+@app.post("/score-ml")
+async def score_ml(
+    ville_ok: int = Form(...),
+    age_ok: int = Form(...),
+    exp_ok: int = Form(...),
+    nb_skills: int = Form(...),
+    sexe_ok: int = Form(...)
+):
+    """
+    Calcule un score (0-100) à partir des indicateurs binaires.
+    Utilise le modèle ML chargé (RandomForest/GradientBoosting).
+    """
+    if model_scoring is None:
+        raise HTTPException(503, "Modèle scoring non disponible")
+    
+    features = np.array([[ville_ok, age_ok, exp_ok, nb_skills, sexe_ok]])
+    proba = model_scoring.predict_proba(features)[0][1]   # probabilité d'acceptation
+    score = round(proba * 100, 1)
+    decision = "ACCEPTER" if score >= 70 else "REFUSER"
+    
+    return {
+        "score": score,
+        "decision": decision,
+        "probabilite_acceptation": round(proba, 3),
+        "features": {
+            "ville_ok": ville_ok,
+            "age_ok": age_ok,
+            "exp_ok": exp_ok,
+            "nb_skills": nb_skills,
+            "sexe_ok": sexe_ok
+        }
+    }
 
 
 # ═══════════════════════════════════════════════════════════
@@ -309,11 +393,11 @@ async def get_config():
         "experience_min_ans": 0
     }
 
+
 @app.post("/config")
 async def update_config(config: dict):
     """Sauvegarde la configuration (simulation)"""
     print("Configuration reçue :", config)
-    # Ici vous pouvez sauvegarder dans un fichier JSON ou une base de données
     return {"status": "ok", "message": "Configuration sauvegardée (simulation)"}
 
 

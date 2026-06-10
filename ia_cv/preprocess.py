@@ -1,6 +1,4 @@
-# preprocess.py
-# Nettoie le dataset Kaggle Resume (UpdatedResumeDataSet.csv)
-# et produit resume_clean.csv prêt pour l'entraînement NLP
+# preprocess.py – Version corrigée sans duplication de texte
 
 import pandas as pd
 import re
@@ -9,62 +7,97 @@ import os
 INPUT_FILE  = "UpdatedResumeDataSet.csv"
 OUTPUT_FILE = "resume_clean.csv"
 
+# Mots interdits par catégorie (anti-leakage)
+MOTS_INTERDITS = {
+    "engineering":  ["engineering", "ingenieur", "mecanique", "electrique", "civil", "industriel"],
+    "education":    ["education", "enseignant", "professeur", "universite", "lycee", "ecole"],
+    "sales":        ["sales", "vente", "commercial", "prospection", "negociation"],
+    "hr":           ["hr", "ressources humaines", "recrutement", "rh", "paie"],
+    "marketing":    ["marketing", "seo", "branding", "publicite", "campagne"],
+    "healthcare":   ["healthcare", "sante", "medical", "clinique", "hopital", "patient"],
+    "finance":      ["finance", "comptabilite", "audit", "tresorerie", "budget"],
+    "it":           ["information technology", "informatique", "logiciel", "programmation"],
+}
 
 def nettoyer_texte(texte: str) -> str:
-    """Supprime les caractères spéciaux, URLs, ponctuation excessive"""
     if not isinstance(texte, str):
         return ""
-    # Supprimer URLs
-    texte = re.sub(r'http\S+|www\.\S+', '', texte)
-    # Supprimer emails
-    texte = re.sub(r'\S+@\S+', '', texte)
-    # Supprimer numéros de téléphone
-    texte = re.sub(r'\+?\d[\d\s\-]{8,}', '', texte)
-    # Garder lettres, chiffres, espaces
-    texte = re.sub(r'[^a-zA-Z0-9\s]', ' ', texte)
-    # Espaces multiples → un seul
+    texte = re.sub(r'http\S+|www\.\S+', ' ', texte)       # URLs
+    texte = re.sub(r'\S+@\S+', ' ', texte)                 # Emails
+    texte = re.sub(r'\+?\d[\d\s\-]{8,}', ' ', texte)       # Téléphones
+    texte = re.sub(r'[^a-zA-Z0-9\s]', ' ', texte)          # Ponctuation
     texte = re.sub(r'\s+', ' ', texte).strip()
     return texte.lower()
 
+def supprimer_doublons_phrases(texte: str) -> str:
+    """Supprime les phrases/groupes de mots dupliqués."""
+    mots = texte.split()
+    # Supprimer les doublons consécutifs de séquences de 5 mots
+    if len(mots) < 10:
+        return texte
+    taille = 5
+    resultat = mots[:taille]
+    i = taille
+    while i < len(mots):
+        seq = mots[i:i+taille]
+        if seq != resultat[-taille:]:
+            resultat.extend(seq)
+        i += taille
+    # Supprimer aussi les mots simples dupliqués consécutifs
+    final = [resultat[0]]
+    for mot in resultat[1:]:
+        if mot != final[-1]:
+            final.append(mot)
+    return ' '.join(final)
+
+def supprimer_mots_cles(texte: str, categorie: str) -> str:
+    """Retire les mots-clés de la catégorie pour éviter le leakage."""
+    mots = MOTS_INTERDITS.get(categorie, [])
+    for mot in mots:
+        texte = re.sub(rf'\b{re.escape(mot)}\b', ' ', texte, flags=re.IGNORECASE)
+    return re.sub(r'\s+', ' ', texte).strip()
 
 def main():
     if not os.path.exists(INPUT_FILE):
-        print(f"ERREUR : {INPUT_FILE} introuvable.")
-        print("Téléchargez-le depuis : https://www.kaggle.com/datasets/gauravduttakiit/resume-dataset")
+        print(f"❌ ERREUR : {INPUT_FILE} introuvable.")
         return
 
-    print(f"Lecture de {INPUT_FILE}...")
     df = pd.read_csv(INPUT_FILE)
-    print(f"  → {len(df)} lignes, colonnes : {list(df.columns)}")
+    print(f"📄 Chargé : {len(df)} lignes")
 
-    # Renommer les colonnes si nécessaire
-    df.columns = [c.strip() for c in df.columns]
     if "Resume_str" in df.columns:
         df.rename(columns={"Resume_str": "Resume"}, inplace=True)
-    if "Category" not in df.columns or "Resume" not in df.columns:
-        print("ERREUR : colonnes 'Category' et 'Resume' attendues")
-        return
 
-    # Supprimer les lignes vides
     df = df.dropna(subset=["Category", "Resume"])
-    df = df[df["Resume"].str.len() > 50]
+    df["categorie"] = df["Category"].str.strip().str.lower()
 
-    # Nettoyer le texte
-    print("Nettoyage du texte...")
+    # Étape 1 : nettoyage de base
     df["resume_propre"] = df["Resume"].apply(nettoyer_texte)
-    df["categorie"] = df["Category"].str.strip()
 
-    # Garder seulement les colonnes utiles
-    df_clean = df[["categorie", "resume_propre"]].copy()
-    df_clean = df_clean.drop_duplicates()
-    df_clean = df_clean[df_clean["resume_propre"].str.len() > 30]
+    # Étape 2 : suppression des duplications
+    df["resume_propre"] = df["resume_propre"].apply(supprimer_doublons_phrases)
 
-    df_clean.to_csv(OUTPUT_FILE, index=False)
-    print(f"\n✅ {OUTPUT_FILE} créé : {len(df_clean)} lignes")
-    print(f"   Catégories ({df_clean['categorie'].nunique()}) :")
-    for cat, count in df_clean["categorie"].value_counts().items():
-        print(f"   {cat:30s} → {count} CVs")
+    # Étape 3 : suppression mots-clés catégorie
+    df["resume_propre"] = df.apply(
+        lambda r: supprimer_mots_cles(r["resume_propre"], r["categorie"]), axis=1
+    )
 
+    # Étape 4 : filtrer les CVs trop courts
+    df["nb_mots"] = df["resume_propre"].str.split().str.len()
+    avant = len(df)
+    df = df[df["nb_mots"] >= 30]
+    print(f"⚠ {avant - len(df)} CVs trop courts supprimés")
+    df = df.drop(columns=["nb_mots"])
+
+    # Vérification longueur moyenne
+    longueurs = df["resume_propre"].str.split().str.len()
+    print(f"✅ Longueur moy : {longueurs.mean():.0f} mots | min : {longueurs.min()} | max : {longueurs.max()}")
+
+    print(f"\n📊 Distribution catégories :")
+    print(df["categorie"].value_counts().to_string())
+
+    df[["categorie", "resume_propre"]].to_csv(OUTPUT_FILE, index=False)
+    print(f"\n✅ {OUTPUT_FILE} généré : {len(df)} lignes")
 
 if __name__ == "__main__":
     main()

@@ -1,7 +1,7 @@
 import { IsEnum, IsOptional, IsString } from 'class-validator';
 
 export class UpdateStatutDto {
-  @IsEnum(['brouillon', 'publie', 'archive', 'en_attente'])
+  @IsEnum(['brouillon', 'publie', 'archive', 'en_attente', 'refuse'])
   statut!: string;
 
   @IsString()

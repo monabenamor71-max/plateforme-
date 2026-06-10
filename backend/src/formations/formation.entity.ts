@@ -1,4 +1,5 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn } from "typeorm";
+import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, ManyToOne, JoinColumn } from "typeorm";
+import { Expert } from "../user/expert.entity";
 
 @Entity("formations")
 export class Formation {
@@ -36,7 +37,7 @@ export class Formation {
   places_limitees!: boolean;
 
   @Column({ type: "int", nullable: true })
-places_max!: number;
+  places_max!: number;
 
   @Column({ type: "int", nullable: true })
   places_disponibles?: number;
@@ -91,4 +92,9 @@ places_max!: number;
 
   @UpdateDateColumn()
   updatedAt!: Date;
+
+  // Relation avec Expert (ajoute ceci)
+  @ManyToOne(() => Expert, { nullable: true })
+  @JoinColumn({ name: "expertId" })
+  expert?: Expert;
 }

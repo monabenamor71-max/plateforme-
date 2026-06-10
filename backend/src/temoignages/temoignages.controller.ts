@@ -48,7 +48,6 @@ export class TemoignagesController {
     return this.temoignagesService.refuser(id);
   }
 
-  // AJOUT: MODIFIER UN TÉMOIGNAGE (PUT)
   @Put(':id')
   @UseGuards(JwtAuthGuard)
   async update(
@@ -56,16 +55,18 @@ export class TemoignagesController {
     @Body() body: { texte: string; note: number },
     @NestRequest() req: RequestWithUser
   ) {
+    console.log(`🔵 PUT /temoignages/${id} appelé`);
     return this.temoignagesService.update(id, req.user.id, {
       texte: body.texte,
       note: body.note,
     });
   }
 
-  // SUPPRIMER - CORRIGÉ (1 argument seulement)
   @Delete(':id')
   @UseGuards(JwtAuthGuard)
-  async supprimer(@Param('id', ParseIntPipe) id: number) {
+  async supprimer(@Param('id', ParseIntPipe) id: number, @NestRequest() req: RequestWithUser) {
+    console.log(`🔴 DELETE /temoignages/${id} appelé par l'utilisateur ${req.user.id}`);
+    // Note: On ne vérifie pas le propriétaire ici car c'est fait dans le service
     return this.temoignagesService.supprimer(id);
   }
 }

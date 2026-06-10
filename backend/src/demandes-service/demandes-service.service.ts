@@ -38,11 +38,16 @@ export class DemandesServiceService {
 
   // ==================== ADMIN ====================
   async getAll() {
-    return this.repo.find({
-      relations: ['user', 'formation', 'expert_assigne', 'expert_assigne.user'],
-      order: { createdAt: 'DESC' },
-    });
-  }
+  const demandes = await this.repo.find({
+    relations: ['user', 'user.startup', 'formation', 'expert_assigne', 'expert_assigne.user'],
+    order: { createdAt: 'DESC' },
+  });
+  // Ajoute un champ startup_nom à chaque demande
+  return demandes.map(demande => ({
+    ...demande,
+    startup_nom: demande.user?.startup?.nom_startup || null,
+  }));
+}
 
   async updateStatut(id: number, dto: UpdateStatutDto) {
     const demande = await this.repo.findOne({ where: { id } });
@@ -281,54 +286,60 @@ export class DemandesServiceService {
     return { message: 'Refus enregistré' };
   }
 
-  async soumettreDevis(userId: number, demandeId: number, dto: SoumettreDevisDto) {
-    const expert = await this.expertRepo.findOne({ where: { user_id: userId } });
-    if (!expert) throw new NotFoundException('Expert non trouvé');
+ async soumettreDevis(userId: number, demandeId: number, dto: SoumettreDevisDto) {
+  const expert = await this.expertRepo.findOne({ where: { user_id: userId } });
+  if (!expert) throw new NotFoundException('Expert non trouvé');
 
-    const demande = await this.repo.findOne({ where: { id: demandeId } });
-    if (!demande) throw new NotFoundException(`Demande ${demandeId} non trouvée`);
+  const demande = await this.repo.findOne({ where: { id: demandeId } });
+  if (!demande) throw new NotFoundException(`Demande ${demandeId} non trouvée`);
 
-    let acceptes = demande.experts_acceptes || [];
-    if (acceptes.length && typeof acceptes[0] === 'object') acceptes = acceptes.map((a: any) => a.expert_id || a.id);
-    if (!acceptes.includes(expert.id)) throw new BadRequestException("Vous devez d'abord accepter la mission");
-
-    if (demande.statut === 'acceptee' || demande.expert_assigne_id) throw new BadRequestException('Mission déjà attribuée');
-
-    const devis = this.devisRepo.create({
-      demande_id: demande.id,
-      expert_id: expert.id,
-      montant: dto.montant,
-      description: dto.description,
-      delai: dto.delai,
-      statut: 'en_attente',
-    });
-    const savedDevis = await this.devisRepo.save(devis);
-
-    demande.statut = 'devis_envoye';
+  let acceptes = demande.experts_acceptes || [];
+  if (acceptes.length && typeof acceptes[0] === 'object') acceptes = acceptes.map((a: any) => a.expert_id || a.id);
+  
+  // Auto-acceptation si l'expert n'a pas encore accepté
+  if (!acceptes.includes(expert.id)) {
+    demande.experts_acceptes = [...acceptes, expert.id];
     await this.repo.save(demande);
-    this.logger.log(`Expert ${expert.id} a soumis un devis, demande ${demandeId} passe à devis_envoye`);
-    return savedDevis;
   }
 
-  async accepterDevis(clientUserId: number, devisId: number) {
-    const devis = await this.devisRepo.findOne({ where: { id: devisId }, relations: ['demande'] });
-    if (!devis) throw new NotFoundException(`Devis ${devisId} non trouvé`);
-
-    const demande = devis.demande;
-    if (!demande) throw new NotFoundException('Demande associée introuvable');
-    if (demande.user_id !== clientUserId) throw new UnauthorizedException('Vous ne pouvez pas accepter ce devis');
-    if (demande.statut !== 'devis_envoye') throw new BadRequestException('Aucun devis en attente pour cette demande');
-    if (devis.statut !== 'en_attente') throw new BadRequestException('Ce devis a déjà été traité');
-
-    devis.statut = 'accepte';
-    await this.devisRepo.save(devis);
-
-    demande.statut = 'acceptee';
-    demande.expert_assigne_id = devis.expert_id;
-    demande.devis_montant = devis.montant;
-    await this.repo.save(demande);
-
-    this.logger.log(`Client ${clientUserId} a accepté le devis ${devisId}, demande ${demande.id} passe à acceptee`);
-    return { message: 'Devis accepté, mission attribuée à l’expert' };
+  if (demande.statut === 'acceptee' || demande.expert_assigne_id) {
+    throw new BadRequestException('Mission déjà attribuée');
   }
+
+  const devis = this.devisRepo.create({
+    demande_id: demande.id,
+    expert_id: expert.id,
+    montant: dto.montant,
+    description: dto.description,
+    delai: dto.delai,
+    statut: 'en_attente',
+  });
+  const savedDevis = await this.devisRepo.save(devis);
+
+  demande.statut = 'devis_envoye';
+  await this.repo.save(demande);
+  this.logger.log(`Expert ${expert.id} a soumis un devis, demande ${demandeId} passe à devis_envoye`);
+  return savedDevis;
 }
+
+async accepterDevis(clientUserId: number, devisId: number) {
+  const devis = await this.devisRepo.findOne({ where: { id: devisId }, relations: ['demande'] });
+  if (!devis) throw new NotFoundException(`Devis ${devisId} non trouvé`);
+
+  const demande = devis.demande;
+  if (!demande) throw new NotFoundException('Demande associée introuvable');
+  if (demande.user_id !== clientUserId) throw new UnauthorizedException('Vous ne pouvez pas accepter ce devis');
+  if (demande.statut !== 'devis_envoye') throw new BadRequestException('Aucun devis en attente pour cette demande');
+  if (devis.statut !== 'en_attente') throw new BadRequestException('Ce devis a déjà été traité');
+
+  devis.statut = 'accepte';
+  await this.devisRepo.save(devis);
+
+  demande.statut = 'acceptee';
+  demande.expert_assigne_id = devis.expert_id;
+  demande.devis_montant = devis.montant;
+  await this.repo.save(demande);
+
+  this.logger.log(`Client ${clientUserId} a accepté le devis ${devisId}, demande ${demande.id} passe à acceptee`);
+  return { message: 'Devis accepté, mission attribuée à l’expert' };
+}}

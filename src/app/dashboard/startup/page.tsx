@@ -1305,12 +1305,28 @@ export default function DashboardStartup() {
     if (r.ok) { notify("Devis refusé"); await loadMesDevis(); } else notify("Erreur", false);
   };
 
-  // Profil
   const saveProfil = async () => {
-    const r = await fetch(`${BASE}/startups/profil`, { method: "PUT", headers: hdrJ(), body: JSON.stringify(editProfil) });
-    if (r.ok) { notify("✅ Profil sauvegardé !"); await loadStartupData(tk()); } else notify("❌ Erreur", false);
-  };
-
+  // Copie de l'objet editProfil pour ne pas modifier l'état original
+  const payload = { ...editProfil };
+  
+  // Supprime le champ site_web s'il est vide (chaîne vide)
+  if (payload.site_web === "") {
+    delete payload.site_web;   // Ne pas envoyer le champ du tout
+  }
+  
+  const r = await fetch(`${BASE}/startups/profil`, {
+    method: "PUT",
+    headers: hdrJ(),
+    body: JSON.stringify(payload),
+  });
+  
+  if (r.ok) {
+    notify("✅ Profil sauvegardé !");
+    await loadStartupData(tk());
+  } else {
+    notify("❌ Erreur lors de la sauvegarde", false);
+  }
+};
   const uploadPhoto = async () => {
     if (!photoFile) return;
     const fd = new FormData(); fd.append("photo", photoFile);

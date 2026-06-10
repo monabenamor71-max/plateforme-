@@ -80,12 +80,11 @@ export class ExpertsController {
     return this.expertsService.updatePhoto(req.user.id, file.filename);
   }
 
-  // ✅ NOUVELLE ROUTE POUR ANALYSE CV
   @Post(':id/analyze-cv')
-  @UseGuards(JwtAuthGuard)
-  async analyzeCv(@Param('id', ParseIntPipe) id: number) {
-    return this.expertsService.analyzeCv(id);
-  }
+@UseGuards(JwtAuthGuard)
+async analyzeCv(@Param('id', ParseIntPipe) id: number) {
+  return this.expertsService.analyzeCv(id);
+}
 
   @Patch(':id/valider-modification')
   @UseGuards(JwtAuthGuard)
