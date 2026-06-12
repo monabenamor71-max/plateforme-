@@ -62,11 +62,21 @@ export class FormationsController {
   @UseGuards(JwtAuthGuard)
   @UseInterceptors(AnyFilesInterceptor({ storage: dynamicStorage }))
   async proposerParExpert(
-    @Body(ValidationPipe) dto: CreateFormationDto,
+    @Body() body: any,
     @UploadedFiles() files: Express.Multer.File[],
     @Request() req: RequestWithUser,
   ) {
-    this.logger.log(`📝 Expert ${req.user.id} propose une formation: ${dto.titre}`);
+    this.logger.log(`📝 Expert ${req.user.id} propose une formation: ${body.titre}`);
+    
+    let formateurDetails = [];
+    if (body.formateur_details) {
+      try {
+        formateurDetails = JSON.parse(body.formateur_details);
+        console.log("✅ formateur_details parsé:", formateurDetails);
+      } catch(e) {
+        console.error("Erreur parsing:", e);
+      }
+    }
     
     const imageFile = files?.find(f => f.fieldname === 'image');
     const expert = await this.expertRepo.findOne({
@@ -78,11 +88,30 @@ export class FormationsController {
       throw new BadRequestException('Expert non trouvé');
     }
     
+    const dto = new CreateFormationDto();
+    dto.titre = body.titre;
+    dto.description = body.description;
+    dto.domaine = body.domaine;
+    dto.mode = body.mode;
+    dto.duree = body.duree;
+    dto.localisation = body.localisation;
+    dto.niveau = body.niveau;
+    dto.type = body.type;
+    dto.gratuit = body.gratuit === 'true';
+    dto.prix = body.prix ? parseInt(body.prix) : undefined;
+    dto.certifiante = body.certifiante === 'true';
+    dto.places_limitees = body.places_limitees === 'true';
+    dto.places_disponibles = body.places_disponibles;
+    dto.dateDebut = body.dateDebut;
+    dto.dateFin = body.dateFin;
+    dto.lien_formation = body.lien_formation;
+    dto.formateur_details = formateurDetails;
+    
     const formation = await this.formationsService.createFromExpert(dto, imageFile, expert.id, expert.user);
     
     return {
       success: true,
-      message: 'Formation proposée avec succès, en attente de validation par l\'administrateur',
+      message: 'Formation proposée avec succès',
       formation
     };
   }
@@ -90,7 +119,13 @@ export class FormationsController {
   @Get('expert/mes-formations')
   @UseGuards(JwtAuthGuard)
   async getMesFormations(@Request() req: RequestWithUser) {
-    return this.formationsService.findByExpert(req.user.id);
+    const expert = await this.expertRepo.findOne({
+      where: { user_id: req.user.id }
+    });
+    if (!expert) {
+      throw new BadRequestException('Expert non trouvé');
+    }
+    return this.formationsService.findByExpert(expert.id);
   }
 
   // ==================== ADMIN ENDPOINTS ====================
@@ -149,15 +184,14 @@ export class FormationsController {
   }
 
   @Get('admin/all')
-@UseGuards(JwtAuthGuard)
-async findAll() {
-  console.log("🔍 Appel à formations/admin/all");
-  const formations = await this.formationsService.findAll();
-  console.log(`🔍 ${formations.length} formations trouvées`);
-  return formations;
-}
+  @UseGuards(JwtAuthGuard)
+  async findAll() {
+    console.log("🔍 Appel à formations/admin/all");
+    const formations = await this.formationsService.findAll();
+    console.log(`🔍 ${formations.length} formations trouvées`);
+    return formations;
+  }
 
-  // ⚠️ ENDPOINT IMPORTANT - Récupère les formations en attente
   @Get('admin/en-attente')
   @UseGuards(JwtAuthGuard)
   async getFormationsEnAttente() {
@@ -173,7 +207,6 @@ async findAll() {
     return this.formationsService.findAllWithExperts();
   }
 
-  // ⚠️ ENDPOINT IMPORTANT - Publier une formation d'expert
   @Patch('admin/:id/publier')
   @UseGuards(JwtAuthGuard)
   async publierFormationExpert(@Param('id', ParseIntPipe) id: number) {
@@ -186,7 +219,6 @@ async findAll() {
     };
   }
 
-  // ⚠️ ENDPOINT IMPORTANT - Refuser une formation d'expert
   @Patch('admin/:id/refuser')
   @UseGuards(JwtAuthGuard)
   async refuserFormationExpert(
@@ -313,7 +345,6 @@ async findAll() {
       });
     }
   }
-  
 
   @Get(':formationId/places')
   async getPlacesDisponibles(@Param('formationId', ParseIntPipe) formationId: number) {

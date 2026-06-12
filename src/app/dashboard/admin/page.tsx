@@ -896,11 +896,10 @@ function BIDashboardView({ experts, startups, temoignages, demandes, formations,
     </div>
   );
 }
-// ===================== MODAL EXPERT DETAIL - VERSION PROFESSIONNELLE =====================
 function ModalExpertDetail({ expert, onClose, onValider, onRefuser }: any) {
-  const [analyzing, setAnalyzing] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [extractedInfos, setExtractedInfos] = useState<any>(null);
-  const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [photo, setPhoto] = useState<any>(null);
   const [extractingPhoto, setExtractingPhoto] = useState(false);
   const [activeTab, setActiveTab] = useState<"info" | "cv">("info");
@@ -931,68 +930,114 @@ function ModalExpertDetail({ expert, onClose, onValider, onRefuser }: any) {
     autoExtractPhoto();
   }, [expert.cv]);
 
-  // Analyse du CV via l'API NestJS
+  // Fonction principale : Analyser le CV avec IA
   const handleAnalyzeCV = async () => {
     if (!expert.cv) {
-      setAnalysisError("Aucun CV disponible.");
+      setError("Aucun CV disponible.");
       return;
     }
-    setAnalyzing(true);
-    setAnalysisError(null);
+    setLoading(true);
+    setError(null);
     setExtractedInfos(null);
     setMlScore(null);
     setMlDecision(null);
 
     try {
-      const response = await fetch(`${BASE}/experts/${expert.id}/analyze-cv`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${localStorage.getItem('access_token')}`
-        }
+      // 1. Récupérer le fichier CV
+      const cvRes = await fetch(`${BASE}/uploads/cv/${expert.cv}`);
+      if (!cvRes.ok) throw new Error("Impossible de récupérer le CV");
+      const blob = await cvRes.blob();
+      const file = new File([blob], expert.cv, { type: "application/pdf" });
+
+      // 2. Appel à /analyze-cv pour extraire les infos
+      const fdAnalyze = new FormData();
+      fdAnalyze.append("file", file);
+      fdAnalyze.append("ville", "");
+      fdAnalyze.append("age_min", "18");
+      fdAnalyze.append("age_max", "70");
+      fdAnalyze.append("exp_min", "0");
+      fdAnalyze.append("sexe", "tous");
+
+      const analyzeRes = await fetch(`${FASTAPI_BASE}/analyze-cv`, {
+        method: "POST",
+        body: fdAnalyze,
       });
 
-      if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(errorText || 'Erreur analyse');
+      if (!analyzeRes.ok) {
+        const errorText = await analyzeRes.text();
+        throw new Error(errorText || "Erreur extraction");
       }
 
-      const data = await response.json();
+      const analyzeData = await analyzeRes.json();
+      const infos = analyzeData.infos || {};
 
-      // Récupération des langues (selon la structure du backend)
-      let langues = [];
-      if (data.langues) {
-        langues = data.langues;
-      } else if (data.infos && data.infos.langues) {
-        langues = data.infos.langues;
-      }
-
-      setMlScore(data.score);
-      setMlDecision(data.decision);
+      // 3. Stocker les infos extraites
       setExtractedInfos({
         prenom: expert.user?.prenom,
         nom: expert.user?.nom,
-        email: data.email,
-        telephone: data.telephone,
-        ville: data.ville,
-        age: data.age,
-        experience: data.experience,
-        sexe: data.sexe,
-        domaine: data.domaine || expert.domaine || "Non détecté",
-        skills: data.skills || [],
-        competences_techniques: data.skills || [],
-        certifications: data.certifications || [],
-        langues: langues,            // ✅ Langues extraites
-        experiences: data.experiences || [],
-        formations: data.formations || [],
-        soft_skills: data.soft_skills || [],
-        centres_interet: data.centres_interet || []
+        email: infos.email,
+        telephone: infos.telephone,
+        ville: infos.ville,
+        age: infos.age,
+        experience: infos.experience,
+        sexe: infos.sexe,
+        domaine: infos.domaine || expert.domaine || "Non detecte",
+        skills: infos.skills || [],
+        certifications: infos.certifications || [],
+        langues: infos.langues || [],
+        soft_skills: infos.soft_skills || [],
+        experiences: infos.experiences || [],
+        formations: infos.formations || [],
       });
+
+      // 4. Calculer le score avec les VRAIES valeurs extraites
+      const ville_ok = (infos.ville === "Tunis") ? 1 : 0;
+      const age = infos.age || 0;
+      const age_ok = (age >= 22 && age <= 55) ? 1 : 0;
+      const exp_ok = (infos.experience >= 2) ? 1 : 0;
+      const nb_skills = (infos.skills || []).length;
+      const nb_certifications = (infos.certifications || []).length;
+      const nb_langues = (infos.langues || []).length;
+      const diplome_ok = (infos.diplome === "oui" || infos.niveau_etude?.includes("Master") || infos.niveau_etude?.includes("Licence")) ? 1 : 0;
+
+      const fdScore = new FormData();
+      fdScore.append("ville_ok", String(ville_ok));
+      fdScore.append("age_ok", String(age_ok));
+      fdScore.append("exp_ok", String(exp_ok));
+      fdScore.append("nb_skills", String(nb_skills));
+      fdScore.append("nb_certifications", String(nb_certifications));
+      fdScore.append("nb_langues", String(nb_langues));
+      fdScore.append("diplome_ok", String(diplome_ok));
+
+      const scoreRes = await fetch(`${FASTAPI_BASE}/score-ml`, { 
+        method: "POST", 
+        body: fdScore 
+      });
+
+      if (scoreRes.ok) {
+        const scoreData = await scoreRes.json();
+        setMlScore(scoreData.score);
+        setMlDecision(scoreData.decision);
+      } else {
+        // Fallback
+        let total = 0;
+        total += ville_ok ? 25 : 0;
+        total += age_ok ? 20 : 0;
+        total += exp_ok ? 30 : 0;
+        total += Math.min(nb_skills * 3, 15);
+        total += nb_certifications * 2;
+        total += nb_langues * 2;
+        total += diplome_ok ? 10 : 0;
+        setMlScore(total);
+        setMlDecision(total >= 70 ? "ACCEPTER" : "REFUSER");  // ← SEUIL 70
+      }
 
       setActiveTab("cv");
     } catch (err: any) {
-      setAnalysisError(err.message || "Erreur réseau");
+      console.error("Erreur analyse:", err);
+      setError(err.message || "Erreur reseau");
     } finally {
-      setAnalyzing(false);
+      setLoading(false);
     }
   };
 
@@ -1019,8 +1064,8 @@ function ModalExpertDetail({ expert, onClose, onValider, onRefuser }: any) {
 
   const statutColor: Record<string, { bg: string; text: string; label: string }> = {
     en_attente: { bg: "#FEF3C7", text: "#92400E", label: "En attente" },
-    valide:     { bg: "#D1FAE5", text: "#065F46", label: "Validé" },
-    refuse:     { bg: "#FEE2E2", text: "#991B1B", label: "Refusé" },
+    valide:     { bg: "#D1FAE5", text: "#065F46", label: "Valide" },
+    refuse:     { bg: "#FEE2E2", text: "#991B1B", label: "Refuse" },
   };
   const st = statutColor[expert.statut] || statutColor.en_attente;
 
@@ -1028,7 +1073,7 @@ function ModalExpertDetail({ expert, onClose, onValider, onRefuser }: any) {
     <div className="mel-overlay" onClick={onClose}>
       <div className="mel-modal" onClick={(e: any) => e.stopPropagation()}>
 
-        {/* ── SIDEBAR GAUCHE (sans icônes) ── */}
+        {/* SIDEBAR GAUCHE */}
         <div className="mel-sidebar">
           <div className="mel-avatar-initials">
             {expert.user?.prenom?.[0]}{expert.user?.nom?.[0]}
@@ -1041,11 +1086,11 @@ function ModalExpertDetail({ expert, onClose, onValider, onRefuser }: any) {
             {st.label}
           </span>
           <div className="mel-sid-meta">
-            <div className="mel-sid-row"><span className="mel-sid-icon">Email :</span><span>{expert.user?.email || "—"}</span></div>
-            <div className="mel-sid-row"><span className="mel-sid-icon">Tél :</span><span>{expert.user?.telephone || "—"}</span></div>
-            <div className="mel-sid-row"><span className="mel-sid-icon">Localisation :</span><span>{expert.localisation || "—"}</span></div>
+            <div className="mel-sid-row"><span>Email :</span><span>{expert.user?.email || "—"}</span></div>
+            <div className="mel-sid-row"><span>Tel :</span><span>{expert.user?.telephone || "—"}</span></div>
+            <div className="mel-sid-row"><span>Localisation :</span><span>{expert.localisation || "—"}</span></div>
             {expert.annee_debut_experience && (
-              <div className="mel-sid-row"><span className="mel-sid-icon">Expérience :</span><span>{new Date().getFullYear() - expert.annee_debut_experience} ans</span></div>
+              <div className="mel-sid-row"><span>Experience :</span><span>{new Date().getFullYear() - expert.annee_debut_experience} ans</span></div>
             )}
           </div>
           {expert.cv && (
@@ -1061,7 +1106,7 @@ function ModalExpertDetail({ expert, onClose, onValider, onRefuser }: any) {
           )}
         </div>
 
-        {/* ── CONTENU DROIT ── */}
+        {/* CONTENU DROIT */}
         <div className="mel-content">
           <div className="mel-content-header">
             <div className="mel-tabs">
@@ -1079,22 +1124,21 @@ function ModalExpertDetail({ expert, onClose, onValider, onRefuser }: any) {
             <div className="mel-body">
               {expert.description && (
                 <div className="mel-card">
-                  <div className="mel-card-title">À propos</div>
+                  <div className="mel-card-title">A propos</div>
                   <p className="mel-card-text">{expert.description}</p>
                 </div>
               )}
               <div className="mel-card">
-                <div className="mel-card-title">Informations enregistrées</div>
+                <div className="mel-card-title">Informations enregistrees</div>
                 <div className="mel-info-grid">
                   {[
-                    { label: "Prénom", val: expert.user?.prenom },
+                    { label: "Prenom", val: expert.user?.prenom },
                     { label: "Nom", val: expert.user?.nom },
                     { label: "Email", val: expert.user?.email },
-                    { label: "Téléphone", val: expert.user?.telephone },
+                    { label: "Telephone", val: expert.user?.telephone },
                     { label: "Localisation", val: expert.localisation },
                     { label: "Domaine", val: expert.domaine },
                     { label: "Statut", val: expert.statut },
-                    { label: "Exp. depuis", val: expert.annee_debut_experience ? `${expert.annee_debut_experience}` : null },
                   ].map((row, i) => row.val && (
                     <div key={i} className="mel-info-item">
                       <span className="mel-info-label">{row.label}</span>
@@ -1103,96 +1147,90 @@ function ModalExpertDetail({ expert, onClose, onValider, onRefuser }: any) {
                   ))}
                 </div>
               </div>
-              <button className={`mel-analyze-btn ${analyzing ? "loading" : ""}`} onClick={handleAnalyzeCV} disabled={analyzing || !expert.cv}>
-                {analyzing ? "Extraction en cours..." : "Analyser le CV automatiquement"}
-              </button>
-              {analysisError && <div className="mel-error">{analysisError}</div>}
+
+              {/* Bouton Analyse IA uniquement */}
+              <div className="mel-card">
+                <div className="mel-card-title">Analyse par IA (Gradient Boosting)</div>
+                <button
+                  className={`mel-analyze-btn ${loading ? "loading" : ""}`}
+                  onClick={handleAnalyzeCV}
+                  disabled={loading || !expert.cv}
+                  style={{ width: "100%" }}
+                >
+                  {loading ? "Analyse en cours..." : "Analyser le CV avec l'IA"}
+                </button>
+                {error && <div className="mel-error">{error}</div>}
+              </div>
             </div>
           )}
 
           {/* ONGLET ANALYSE CV */}
           {activeTab === "cv" && (
             <div className="mel-body">
-              {!extractedInfos && !analyzing && (
+              {!extractedInfos && !loading && (
                 <div className="mel-empty">
                   <div className="mel-empty-icon">CV</div>
                   <div className="mel-empty-title">Aucune analyse disponible</div>
                   <div className="mel-empty-sub">Cliquez sur "Analyser le CV" dans l'onglet Profil</div>
-                  <button className="mel-analyze-btn" onClick={() => setActiveTab("info")} style={{ marginTop: 16 }}>Retour au profil</button>
                 </div>
               )}
 
-              {analyzing && (
+              {loading && (
                 <div className="mel-loading-card">
                   <div className="mel-loading-ring" />
                   <div className="mel-loading-title">Analyse en cours</div>
-                  <div className="mel-loading-sub">Lecture et extraction des données du PDF</div>
-                  <div className="mel-loading-steps">
-                    <span className="mel-step active">Lecture PDF</span>
-                    <span className="mel-step-arrow">→</span>
-                    <span className="mel-step">Extraction</span>
-                    <span className="mel-step-arrow">→</span>
-                    <span className="mel-step">Résultat</span>
-                  </div>
+                  <div className="mel-loading-sub">Extraction et calcul du score par IA...</div>
                 </div>
               )}
 
-              {extractedInfos && !analyzing && (
+              {extractedInfos && !loading && (
                 <>
-                  {/* Score IA */}
-                  <div className="mel-card" style={{ borderColor: mlScore !== null && mlScore >= 70 ? "#10B981" : mlScore !== null && mlScore >= 50 ? "#F59E0B" : "#EF4444" }}>
-                    <div className="mel-card-title">Score IA (Gradient Boosting)</div>
-                    {mlScore !== null ? (
+                  {/* Score IA - SEUIL 70 pour les couleurs */}
+                  {mlScore !== null && (
+                    <div className="mel-card" style={{ borderColor: mlScore >= 70 ? "#10B981" : mlScore >= 50 ? "#F59E0B" : "#DC2626" }}>
+                      <div className="mel-card-title">Score IA (Gradient Boosting)</div>
                       <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
                         <div style={{ fontSize: 32, fontWeight: 800, color: mlScore >= 70 ? "#10B981" : mlScore >= 50 ? "#D97706" : "#DC2626" }}>
                           {mlScore}<span style={{ fontSize: 16, fontWeight: 400 }}>/100</span>
                         </div>
                         <div style={{ background: mlDecision === "ACCEPTER" ? "#DCFCE7" : "#FEE2E2", color: mlDecision === "ACCEPTER" ? "#166534" : "#991B1B", borderRadius: 99, padding: "4px 14px", fontWeight: 700, fontSize: 13 }}>
-                          {mlDecision === "ACCEPTER" ? "Recommandé" : "Non recommandé"}
-                        </div>
-                        <div style={{ fontSize: 12, color: "#475569" }}>
-                          Seuil d'acceptation : ≥ 70/100
+                          {mlDecision === "ACCEPTER" ? "Recommandé" : "Non recommande"}
                         </div>
                       </div>
-                    ) : (
-                      <div style={{ color: "#64748B", fontSize: 13 }}>Score non disponible – relancez l'analyse</div>
-                    )}
-                  </div>
+                    </div>
+                  )}
 
                   {/* Photo du CV */}
                   <div className="mel-card">
                     <div className="mel-card-title">Photo du CV</div>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
                       {photo?.photo_trouvee ? (
-                        <img src={`data:${photo.photo_format};base64,${photo.photo_base64}`} alt="Photo du CV" style={{ width: "100px", height: "100px", borderRadius: "12px", objectFit: "cover", border: "2px solid #E2E8F0" }} />
+                        <img src={`data:${photo.photo_format};base64,${photo.photo_base64}`} alt="Photo" style={{ width: "80px", height: "80px", borderRadius: "10px", objectFit: "cover" }} />
                       ) : (
-                        <div style={{ width: "100px", height: "100px", background: "#F1F5F9", borderRadius: "12px", display: "flex", alignItems: "center", justifyContent: "center", color: "#94A3B8", fontSize: "12px", textAlign: "center" }}>
-                          {extractingPhoto ? "Extraction..." : "Pas de photo"}
+                        <div style={{ width: "80px", height: "80px", background: "#F1F5F9", borderRadius: "10px", display: "flex", alignItems: "center", justifyContent: "center", color: "#94A3B8" }}>
+                          {extractingPhoto ? "..." : "Pas de photo"}
                         </div>
                       )}
-                      <button onClick={handleExtractPhoto} disabled={extractingPhoto} style={{ background: "#2563EB", color: "white", border: "none", padding: "6px 12px", borderRadius: "8px", fontSize: "12px", fontWeight: 500, cursor: extractingPhoto ? "not-allowed" : "pointer" }}>
+                      <button onClick={handleExtractPhoto} disabled={extractingPhoto} style={{ background: "#2563EB", color: "white", border: "none", padding: "6px 12px", borderRadius: "6px", fontSize: "12px", cursor: "pointer" }}>
                         {extractingPhoto ? "Extraction..." : "Extraire la photo"}
                       </button>
                     </div>
                   </div>
 
-                  {/* Identité extraite – AVEC DOMAINE */}
+                  {/* Informations extraites */}
                   <div className="mel-card">
-                    <div className="mel-card-title">Identité extraite du CV</div>
+                    <div className="mel-card-title">Informations extraites</div>
                     <div className="mel-info-grid">
                       {[
-                        { label: "Prénom", val: extractedInfos.prenom },
+                        { label: "Prenom", val: extractedInfos.prenom },
                         { label: "Nom", val: extractedInfos.nom },
                         { label: "Email", val: extractedInfos.email },
-                        { label: "Téléphone", val: extractedInfos.telephone },
+                        { label: "Telephone", val: extractedInfos.telephone },
                         { label: "Ville", val: extractedInfos.ville },
-                        { label: "Âge", val: extractedInfos.age ? `${extractedInfos.age} ans` : null },
+                        { label: "Age", val: extractedInfos.age ? `${extractedInfos.age} ans` : null },
                         { label: "Sexe", val: extractedInfos.sexe },
-                        { label: "Expérience", val: extractedInfos.experience ? `${extractedInfos.experience} ans` : null },
-                        { label: "Domaine IA", val: extractedInfos.domaine },
-                        { label: "Nationalité", val: extractedInfos.nationalite },
-                        { label: "Permis", val: extractedInfos.permis },
-                        { label: "Niveau étude", val: extractedInfos.niveau_etude },
+                        { label: "Experience", val: extractedInfos.experience ? `${extractedInfos.experience} ans` : null },
+                        { label: "Domaine", val: extractedInfos.domaine },
                       ].map((row, i) => row.val && (
                         <div key={i} className="mel-info-item">
                           <span className="mel-info-label">{row.label}</span>
@@ -1202,91 +1240,28 @@ function ModalExpertDetail({ expert, onClose, onValider, onRefuser }: any) {
                     </div>
                   </div>
 
-                  {/* Compétences techniques */}
-                  {(extractedInfos.competences_techniques?.length > 0 || extractedInfos.skills?.length > 0) && (
+                  {/* Compétences */}
+                  {extractedInfos.skills?.length > 0 && (
                     <div className="mel-card">
-                      <div className="mel-card-title">Compétences techniques <span className="mel-count">{(extractedInfos.competences_techniques || extractedInfos.skills || []).length}</span></div>
+                      <div className="mel-card-title">Competences ({extractedInfos.skills.length})</div>
                       <div className="mel-tags-wrap">
-                        {(extractedInfos.competences_techniques || extractedInfos.skills || []).map((s: string, i: number) => <span key={i} className="mel-tag mel-tag-teal">{s}</span>)}
+                        {extractedInfos.skills.slice(0, 10).map((s: string, i: number) => (
+                          <span key={i} className="mel-tag">{s}</span>
+                        ))}
+                        {extractedInfos.skills.length > 10 && <span className="mel-tag">+{extractedInfos.skills.length - 10}</span>}
                       </div>
                     </div>
                   )}
 
-                  {/* Soft Skills */}
-                  {extractedInfos.soft_skills?.length > 0 && (
+                  {/* Langues */}
+                  {extractedInfos.langues?.length > 0 && (
                     <div className="mel-card">
-                      <div className="mel-card-title">Soft Skills <span className="mel-count">{extractedInfos.soft_skills.length}</span></div>
-                      <div className="mel-tags-wrap">{extractedInfos.soft_skills.map((s: string, i: number) => <span key={i} className="mel-tag mel-tag-purple">{s}</span>)}</div>
-                    </div>
-                  )}
-
-                  {/* Langues (avec message si vide) */}
-                  <div className="mel-card">
-                    <div className="mel-card-title">Langues</div>
-                    {extractedInfos.langues && extractedInfos.langues.length > 0 ? (
+                      <div className="mel-card-title">Langues</div>
                       <div className="mel-tags-wrap">
                         {extractedInfos.langues.map((l: any, i: number) => (
-                          <span key={i} className="mel-tag mel-tag-blue">
-                            {l.langue}{l.niveau && l.niveau !== "Non spécifié" ? ` · ${l.niveau}` : ""}
-                          </span>
+                          <span key={i} className="mel-tag">{l.langue}{l.niveau ? ` (${l.niveau})` : ""}</span>
                         ))}
                       </div>
-                    ) : (
-                      <div className="mel-tags-wrap">Aucune langue détectée</div>
-                    )}
-                  </div>
-
-                  {/* Expériences */}
-                  {extractedInfos.experiences?.length > 0 && (
-                    <div className="mel-card">
-                      <div className="mel-card-title">Expériences <span className="mel-count">{extractedInfos.experiences.length}</span></div>
-                      <div className="mel-timeline">
-                        {extractedInfos.experiences.map((exp: any, i: number) => (
-                          <div key={i} className="mel-timeline-item">
-                            <div className="mel-timeline-dot" />
-                            <div className="mel-timeline-body">
-                              <div className="mel-timeline-title">{exp.titre || "Poste"}</div>
-                              {exp.entreprise && <div className="mel-timeline-sub">{exp.entreprise}</div>}
-                              <div className="mel-timeline-date">{exp.debut} – {exp.fin}</div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Formations */}
-                  {extractedInfos.formations?.length > 0 && (
-                    <div className="mel-card">
-                      <div className="mel-card-title">Formations <span className="mel-count">{extractedInfos.formations.length}</span></div>
-                      <div className="mel-timeline">
-                        {extractedInfos.formations.map((f: any, i: number) => (
-                          <div key={i} className="mel-timeline-item">
-                            <div className="mel-timeline-dot mel-timeline-dot-green" />
-                            <div className="mel-timeline-body">
-                              <div className="mel-timeline-title">{f.diplome || "Diplôme"}</div>
-                              {f.etablissement && <div className="mel-timeline-sub">{f.etablissement}</div>}
-                              {f.debut && <div className="mel-timeline-date">{f.debut}{f.fin ? ` – ${f.fin}` : ""}</div>}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Certifications */}
-                  {extractedInfos.certifications?.length > 0 && (
-                    <div className="mel-card">
-                      <div className="mel-card-title">Certifications</div>
-                      <div className="mel-tags-wrap">{extractedInfos.certifications.map((c: any, i: number) => <span key={i} className="mel-tag mel-tag-amber">{typeof c === "string" ? c : c.nom}</span>)}</div>
-                    </div>
-                  )}
-
-                  {/* Centres d'intérêt */}
-                  {extractedInfos.centres_interet?.length > 0 && (
-                    <div className="mel-card">
-                      <div className="mel-card-title">Centres d'intérêt</div>
-                      <div className="mel-tags-wrap">{extractedInfos.centres_interet.map((c: string, i: number) => <span key={i} className="mel-tag mel-tag-gray">{c}</span>)}</div>
                     </div>
                   )}
                 </>
@@ -1296,7 +1271,6 @@ function ModalExpertDetail({ expert, onClose, onValider, onRefuser }: any) {
         </div>
       </div>
 
-      {/* Styles (inchangés, identiques à l'original) */}
       <style jsx>{`
         .mel-overlay {
           position: fixed;
@@ -1308,9 +1282,7 @@ function ModalExpertDetail({ expert, onClose, onValider, onRefuser }: any) {
           justify-content: center;
           z-index: 1000;
           padding: 20px;
-          animation: melFadeIn 0.2s ease;
         }
-        @keyframes melFadeIn { from { opacity: 0; } to { opacity: 1; } }
         .mel-modal {
           background: #fff;
           border-radius: 20px;
@@ -1320,9 +1292,7 @@ function ModalExpertDetail({ expert, onClose, onValider, onRefuser }: any) {
           display: flex;
           overflow: hidden;
           box-shadow: 0 32px 80px rgba(0,0,0,0.22);
-          animation: melSlideUp 0.25s cubic-bezier(0.16,1,0.3,1);
         }
-        @keyframes melSlideUp { from { opacity: 0; transform: translateY(24px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
         .mel-sidebar {
           width: 230px;
           flex-shrink: 0;
@@ -1330,146 +1300,220 @@ function ModalExpertDetail({ expert, onClose, onValider, onRefuser }: any) {
           display: flex;
           flex-direction: column;
           align-items: center;
-          padding: 32px 20px 24px;
-          gap: 0;
+          padding: 32px 20px;
           overflow-y: auto;
         }
         .mel-avatar-initials {
-          width: 86px;
-          height: 86px;
+          width: 80px;
+          height: 80px;
           border-radius: 50%;
           background: linear-gradient(135deg, #00BFA5, #0097A7);
           display: flex;
           align-items: center;
           justify-content: center;
-          font-size: 26px;
+          font-size: 28px;
           font-weight: 800;
           color: #fff;
-          letter-spacing: -1px;
           margin-bottom: 16px;
         }
-        .mel-sid-name { color: #fff; font-size: 15px; font-weight: 500; text-align: center; margin-bottom: 4px; line-height: 1.4; }
-        .mel-sid-name strong { font-weight: 800; }
-        .mel-sid-domain { font-size: 11.5px; color: #00BFA5; font-weight: 600; text-align: center; margin-bottom: 14px; text-transform: uppercase; letter-spacing: 0.5px; }
-        .mel-statut-badge { padding: 4px 12px; border-radius: 99px; font-size: 11px; font-weight: 700; margin-bottom: 20px; }
-        .mel-sid-meta { width: 100%; display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px; }
-        .mel-sid-row { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: rgba(255,255,255,0.6); word-break: break-all; }
-        .mel-sid-icon { font-size: 13px; flex-shrink: 0; margin-top: 1px; }
-        .mel-cv-link { display: block; width: 100%; text-align: center; background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.85); padding: 9px 14px; border-radius: 10px; text-decoration: none; font-size: 12.5px; font-weight: 600; transition: background 0.2s; margin-bottom: 16px; }
-        .mel-cv-link:hover { background: rgba(255,255,255,0.14); }
-        .mel-actions { width: 100%; display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
-        .mel-btn-accept { width: 100%; padding: 10px; border-radius: 10px; border: none; background: #10B981; color: #fff; font-size: 13px; font-weight: 700; cursor: pointer; transition: background 0.2s; }
-        .mel-btn-accept:hover { background: #059669; }
-        .mel-btn-refuse { width: 100%; padding: 10px; border-radius: 10px; border: none; background: rgba(239,68,68,0.15); color: #FCA5A5; font-size: 13px; font-weight: 700; cursor: pointer; transition: all 0.2s; }
-        .mel-btn-refuse:hover { background: #EF4444; color: #fff; }
-        .mel-content { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
-        .mel-content-header { padding: 16px 20px; border-bottom: 1px solid #F1F5F9; display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; background: #FAFCFE; }
+        .mel-sid-name {
+          color: #fff;
+          font-size: 15px;
+          font-weight: 500;
+          text-align: center;
+          margin-bottom: 4px;
+        }
+        .mel-sid-domain {
+          font-size: 11px;
+          color: #00BFA5;
+          font-weight: 600;
+          text-align: center;
+          margin-bottom: 14px;
+        }
+        .mel-statut-badge {
+          padding: 4px 12px;
+          border-radius: 99px;
+          font-size: 11px;
+          font-weight: 700;
+          margin-bottom: 20px;
+        }
+        .mel-sid-meta {
+          width: 100%;
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          margin-bottom: 20px;
+        }
+        .mel-sid-row {
+          display: flex;
+          gap: 8px;
+          font-size: 11px;
+          color: rgba(255,255,255,0.6);
+          word-break: break-all;
+        }
+        .mel-cv-link {
+          display: block;
+          width: 100%;
+          text-align: center;
+          background: rgba(255,255,255,0.08);
+          color: rgba(255,255,255,0.85);
+          padding: 8px;
+          border-radius: 8px;
+          text-decoration: none;
+          font-size: 12px;
+          margin-bottom: 16px;
+        }
+        .mel-actions {
+          width: 100%;
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          margin-top: auto;
+        }
+        .mel-btn-accept, .mel-btn-refuse {
+          width: 100%;
+          padding: 8px;
+          border-radius: 8px;
+          border: none;
+          font-size: 12px;
+          font-weight: 600;
+          cursor: pointer;
+        }
+        .mel-btn-accept { background: #10B981; color: #fff; }
+        .mel-btn-refuse { background: rgba(239,68,68,0.15); color: #FCA5A5; }
+        .mel-content { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+        .mel-content-header {
+          padding: 14px 20px;
+          border-bottom: 1px solid #F1F5F9;
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          background: #FAFCFE;
+        }
         .mel-tabs { display: flex; gap: 4px; background: #F1F5F9; padding: 4px; border-radius: 10px; }
-        .mel-tab { padding: 7px 18px; border-radius: 7px; border: none; cursor: pointer; font-size: 13px; font-weight: 600; color: #64748B; background: transparent; transition: all 0.18s; position: relative; display: flex; align-items: center; gap: 6px; }
+        .mel-tab {
+          padding: 6px 16px;
+          border-radius: 7px;
+          border: none;
+          cursor: pointer;
+          font-size: 12px;
+          font-weight: 600;
+          color: #64748B;
+          background: transparent;
+        }
         .mel-tab.active { background: #fff; color: #0F172A; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
-        .mel-tab-dot { width: 7px; height: 7px; border-radius: 50%; background: #10B981; display: inline-block; }
-        .mel-close { width: 32px; height: 32px; border-radius: 8px; border: none; background: #F1F5F9; color: #64748B; cursor: pointer; font-size: 14px; display: flex; align-items: center; justify-content: center; transition: all 0.18s; }
-        .mel-close:hover { background: #E2E8F0; color: #0F172A; }
-        .mel-body { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
-        .mel-card { background: #fff; border: 1px solid #E2E8F0; border-radius: 14px; padding: 16px 18px; }
-        .mel-card-title { font-size: 12px; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 14px; display: flex; align-items: center; gap: 8px; }
-        .mel-count { background: #F1F5F9; color: #64748B; border-radius: 99px; padding: 1px 8px; font-size: 11px; font-weight: 700; }
-        .mel-card-text { font-size: 13.5px; color: #334155; line-height: 1.75; margin: 0; }
-        .mel-info-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
-        .mel-info-item { background: #F8FAFC; border-radius: 10px; padding: 10px 12px; border: 1px solid #F1F5F9; }
-        .mel-info-label { display: block; font-size: 10px; font-weight: 700; color: #94A3B8; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px; }
-        .mel-info-val { font-size: 13px; font-weight: 600; color: #1E293B; }
-        .mel-tags-wrap { display: flex; flex-wrap: wrap; gap: 7px; }
-        .mel-tag { padding: 4px 12px; border-radius: 99px; font-size: 12px; font-weight: 600; }
-        .mel-tag-teal { background: #CCFBF1; color: #0F766E; }
-        .mel-tag-purple { background: #EDE9FE; color: #6D28D9; }
-        .mel-tag-blue { background: #DBEAFE; color: #1D4ED8; }
-        .mel-tag-amber { background: #FEF3C7; color: #92400E; }
-        .mel-tag-gray { background: #F1F5F9; color: #475569; }
-        .mel-links-list { display: flex; flex-direction: column; gap: 8px; }
-        .mel-link-item { display: inline-flex; padding: 7px 14px; border-radius: 8px; font-size: 12.5px; font-weight: 600; text-decoration: none; transition: opacity 0.2s; width: fit-content; }
-        .mel-link-item:hover { opacity: 0.8; }
-        .mel-link-li { background: #EEF2FF; color: #3730A3; }
-        .mel-link-gh { background: #F0FDF4; color: #166534; }
-        .mel-link-po { background: #FFF7ED; color: #9A3412; }
-        .mel-timeline { display: flex; flex-direction: column; gap: 0; }
-        .mel-timeline-item { display: flex; gap: 14px; padding-bottom: 16px; position: relative; }
-        .mel-timeline-item:last-child { padding-bottom: 0; }
-        .mel-timeline-item:not(:last-child)::before { content: ""; position: absolute; left: 6px; top: 16px; bottom: 0; width: 1.5px; background: #E2E8F0; }
-        .mel-timeline-dot { width: 13px; height: 13px; border-radius: 50%; background: #00BFA5; flex-shrink: 0; margin-top: 3px; border: 2px solid #fff; box-shadow: 0 0 0 2px #00BFA540; }
-        .mel-timeline-dot-green { background: #10B981; box-shadow: 0 0 0 2px #10B98140; }
-        .mel-timeline-body { flex: 1; }
-        .mel-timeline-title { font-size: 13.5px; font-weight: 700; color: #1E293B; margin-bottom: 2px; }
-        .mel-timeline-sub { font-size: 12px; color: #64748B; margin-bottom: 4px; }
-        .mel-timeline-date { font-size: 11px; color: #94A3B8; background: #F8FAFC; display: inline-block; padding: 2px 8px; border-radius: 99px; }
-        .mel-analyze-btn { display: inline-flex; align-items: center; gap: 8px; background: linear-gradient(135deg, #0F766E, #0D9488); color: #fff; border: none; padding: 11px 22px; border-radius: 10px; font-size: 13.5px; font-weight: 700; cursor: pointer; transition: all 0.2s; box-shadow: 0 4px 12px rgba(13,148,136,0.3); }
-        .mel-analyze-btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(13,148,136,0.4); }
+        .mel-tab-dot { width: 6px; height: 6px; border-radius: 50%; background: #10B981; display: inline-block; margin-left: 6px; }
+        .mel-close {
+          width: 30px;
+          height: 30px;
+          border-radius: 8px;
+          border: none;
+          background: #F1F5F9;
+          cursor: pointer;
+          font-size: 14px;
+        }
+        .mel-body {
+          flex: 1;
+          overflow-y: auto;
+          padding: 20px;
+          display: flex;
+          flex-direction: column;
+          gap: 14px;
+        }
+        .mel-card {
+          background: #fff;
+          border: 1px solid #E2E8F0;
+          border-radius: 12px;
+          padding: 14px 16px;
+        }
+        .mel-card-title {
+          font-size: 11px;
+          font-weight: 700;
+          color: #475569;
+          text-transform: uppercase;
+          margin-bottom: 12px;
+        }
+        .mel-info-grid {
+          display: grid;
+          grid-template-columns: repeat(2, 1fr);
+          gap: 8px;
+        }
+        .mel-info-item {
+          background: #F8FAFC;
+          border-radius: 8px;
+          padding: 8px 10px;
+        }
+        .mel-info-label {
+          font-size: 9px;
+          font-weight: 700;
+          color: #94A3B8;
+          text-transform: uppercase;
+          display: block;
+          margin-bottom: 3px;
+        }
+        .mel-info-val {
+          font-size: 12px;
+          font-weight: 600;
+          color: #1E293B;
+        }
+        .mel-tags-wrap {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 6px;
+        }
+        .mel-tag {
+          background: #F1F5F9;
+          color: #334155;
+          padding: 3px 8px;
+          border-radius: 20px;
+          font-size: 11px;
+          font-weight: 500;
+        }
+        .mel-analyze-btn {
+          background: linear-gradient(135deg, #0F766E, #0D9488);
+          color: #fff;
+          border: none;
+          padding: 10px;
+          border-radius: 8px;
+          font-size: 13px;
+          font-weight: 600;
+          cursor: pointer;
+        }
         .mel-analyze-btn:disabled { opacity: 0.6; cursor: not-allowed; }
         .mel-analyze-btn.loading { opacity: 0.8; }
-        .mel-spin { width: 16px; height: 16px; border: 2px solid rgba(255,255,255,0.3); border-top-color: #fff; border-radius: 50%; display: inline-block; animation: melSpin 0.7s linear infinite; }
-        @keyframes melSpin { to { transform: rotate(360deg); } }
-        .mel-error { background: #FEF2F2; color: #DC2626; padding: 12px 14px; border-radius: 10px; font-size: 13px; border: 1px solid #FECACA; }
-        .mel-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 48px 24px; text-align: center; }
-        .mel-empty-icon { font-size: 48px; margin-bottom: 12px; }
-        .mel-empty-title { font-size: 16px; font-weight: 700; color: #1E293B; margin-bottom: 6px; }
-        .mel-empty-sub { font-size: 13px; color: #94A3B8; }
-        .mel-loading-card { background: #F8FAFC; border-radius: 16px; padding: 40px 24px; text-align: center; border: 1px solid #E2E8F0; }
-        .mel-loading-ring { width: 52px; height: 52px; border: 4px solid #E2E8F0; border-top-color: #0D9488; border-radius: 50%; animation: melSpin 0.8s linear infinite; margin: 0 auto 16px; }
-        .mel-loading-title { font-size: 16px; font-weight: 700; color: #1E293B; margin-bottom: 6px; }
-        .mel-loading-sub { font-size: 13px; color: #94A3B8; margin-bottom: 20px; }
-        .mel-loading-steps { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
-        .mel-step { font-size: 12px; color: #CBD5E1; font-weight: 600; }
-        .mel-step.active { color: #0D9488; }
-        .mel-step-arrow { color: #CBD5E1; font-size: 12px; }
-        .mel-body::-webkit-scrollbar, .mel-sidebar::-webkit-scrollbar { width: 4px; }
-        .mel-body::-webkit-scrollbar-track, .mel-sidebar::-webkit-scrollbar-track { background: transparent; }
-        .mel-body::-webkit-scrollbar-thumb { background: #E2E8F0; border-radius: 99px; }
-        .mel-sidebar::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 99px; }
+        .mel-error {
+          background: #FEF2F2;
+          color: #DC2626;
+          padding: 10px;
+          border-radius: 8px;
+          font-size: 12px;
+          margin-top: 10px;
+        }
+        .mel-empty {
+          text-align: center;
+          padding: 40px 20px;
+          color: #94A3B8;
+        }
+        .mel-empty-icon { font-size: 40px; margin-bottom: 10px; }
+        .mel-empty-title { font-size: 14px; font-weight: 600; color: #1E293B; }
+        .mel-empty-sub { font-size: 12px; }
+        .mel-loading-card {
+          text-align: center;
+          padding: 40px 20px;
+        }
+        .mel-loading-ring {
+          width: 40px;
+          height: 40px;
+          border: 3px solid #E2E8F0;
+          border-top-color: #0D9488;
+          border-radius: 50%;
+          animation: spin 0.8s linear infinite;
+          margin: 0 auto 16px;
+        }
+        .mel-loading-title { font-size: 14px; font-weight: 600; color: #1E293B; }
+        .mel-loading-sub { font-size: 12px; color: #94A3B8; margin-top: 5px; }
+        @keyframes spin { to { transform: rotate(360deg); } }
       `}</style>
-    </div>
-  );
-}
-// ===================== MODAL STARTUP DETAIL =====================
-function ModalStartupDetail({startup,onClose,onValider,onRefuser}:any){
-  return(
-    <div className="modal-bg" onClick={onClose}>
-      <div className="modal" style={{maxWidth:680}} onClick={(e:any)=>e.stopPropagation()}>
-        <div style={{background:`linear-gradient(135deg, ${C.sidebar}, ${C.orange})`,padding:"22px 26px",borderRadius:"20px 20px 0 0"}}>
-          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
-            <div style={{display:"flex",alignItems:"center",gap:14}}>
-              <div style={{width:52,height:52,borderRadius:14,background:"rgba(255,255,255,.2)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:26}}>S</div>
-              <div>
-                <div style={{color:"rgba(255,255,255,.7)",fontSize:10,fontWeight:700,textTransform:"uppercase"}}>Fiche Startup</div>
-                <div style={{color:"#fff",fontWeight:800,fontSize:19}}>{startup.nom_startup||`${startup.user?.prenom} ${startup.user?.nom}`}</div>
-                <div style={{color:"rgba(255,255,255,.8)",fontSize:12,marginTop:2}}>{startup.secteur||"—"}</div>
-              </div>
-            </div>
-            <button onClick={onClose} style={{background:"rgba(255,255,255,.15)",border:"none",borderRadius:10,width:36,height:36,cursor:"pointer",color:"#fff",fontSize:16,display:"flex",alignItems:"center",justifyContent:"center"}}>×</button>
-          </div>
-        </div>
-        <div style={{padding:"22px 26px",maxHeight:"75vh",overflowY:"auto"}}>
-          <div style={{background:"#F8FAFC",borderRadius:14,padding:"16px 18px",marginBottom:16,border:`1px solid ${C.border}`}}>
-            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
-              {[
-                {label:"Nom complet",val:`${startup.user?.prenom||""} ${startup.user?.nom||""}`},
-                {label:"Email",val:startup.user?.email||"—"},
-                {label:"Telephone",val:startup.user?.telephone||"—"},
-                {label:"Startup",val:startup.nom_startup||"—"},
-                {label:"Secteur",val:startup.secteur||"—"},
-                {label:"Localisation",val:startup.localisation||startup.user?.localisation||"—"},
-                {label:"Taille",val:startup.taille||"—"}
-              ].map((row,i)=>(
-                <div key={i} style={{background:C.white,borderRadius:10,padding:"10px 14px",border:`1px solid ${C.border}`}}>
-                  <div style={{fontSize:9.5,fontWeight:700,color:C.textSub,textTransform:"uppercase",marginBottom:4}}>{row.label}</div>
-                  <div style={{fontSize:13,fontWeight:600,color:C.text}}>{row.val}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-          {startup.description&&<div style={{background:"#F8FAFC",borderRadius:14,padding:"16px 18px",border:`1px solid ${C.border}`}}><p style={{fontSize:13.5,color:"#334155",lineHeight:1.75,margin:0}}>{startup.description}</p></div>}
-        </div>
-        {startup.statut==="en_attente"&&<div style={{padding:"14px 26px",borderTop:`1px solid ${C.border}`,display:"flex",gap:10,justifyContent:"flex-end",background:"#FAFCFE",borderRadius:"0 0 20px 20px"}}><button className="btn btn-red" onClick={()=>onRefuser(startup.id)}>Refuser</button><button className="btn btn-green" onClick={()=>onValider(startup.id)}>Valider et envoyer email</button></div>}
-      </div>
     </div>
   );
 }
@@ -2319,7 +2363,7 @@ function MultiCVComparator({ experts, onClose, token }: { experts: any[], onClos
   const [progress, setProgress] = useState(0);
   const [selectedDomaine, setSelectedDomaine] = useState<string>("");
 
-  // Liste des domaines disponibles (basée sur le profil des experts)
+  // Liste des domaines disponibles
   const domaines = [...new Set(experts.map(e => e.domaine).filter(Boolean))];
 
   // Filtrer les experts par domaine sélectionné
@@ -2327,7 +2371,6 @@ function MultiCVComparator({ experts, onClose, token }: { experts: any[], onClos
     ? experts.filter(e => e.domaine === selectedDomaine)
     : [];
 
-  // Reset sélection quand le domaine change
   const handleDomaineChange = (val: string) => {
     setSelectedDomaine(val);
     setSelectedIds([]);
@@ -2343,16 +2386,19 @@ function MultiCVComparator({ experts, onClose, token }: { experts: any[], onClos
     else setSelectedIds(filteredExperts.map(e => e.id));
   };
 
+  // Analyser un CV (extraction + score IA)
   const analyseCV = async (expert: any) => {
     if (!expert.cv) return null;
     try {
+      // 1. Récupérer le fichier CV
       const cvRes = await fetch(`${BASE}/uploads/cv/${expert.cv}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
+      if (!cvRes.ok) throw new Error("Impossible de recuperer le CV");
       const blob = await cvRes.blob();
       const file = new File([blob], expert.cv, { type: "application/pdf" });
 
-      // Appel à /analyze-cv (FastAPI) pour obtenir les infos (dont domaine par mots-clés)
+      // 2. Appel à /analyze-cv pour extraire les infos
       const fdAnalyze = new FormData();
       fdAnalyze.append("file", file);
       fdAnalyze.append("ville", "");
@@ -2365,57 +2411,81 @@ function MultiCVComparator({ experts, onClose, token }: { experts: any[], onClos
         method: "POST",
         body: fdAnalyze
       });
-      if (!analyzeRes.ok) throw new Error("Erreur analyse IA");
+      if (!analyzeRes.ok) throw new Error("Erreur extraction");
       const analyzeData = await analyzeRes.json();
       const infos = analyzeData.infos || {};
 
-      // Score via /score-ml (indicateurs neutres)
-      const ville_ok = 1;
+      // 3. Calcul du score IA avec les VRAIES valeurs
+      const ville_ok = (infos.ville === "Tunis") ? 1 : 0;
       const age = infos.age || 0;
-      const age_ok = (age >= 18 && age <= 70) ? 1 : 0;
-      const exp_ok = 1;
+      const age_ok = (age >= 22 && age <= 55) ? 1 : 0;
+      const exp_ok = (infos.experience >= 2) ? 1 : 0;
       const nb_skills = (infos.skills || []).length;
-      const sexe_ok = 1;
+      const nb_certifications = (infos.certifications || []).length;
+      const nb_langues = (infos.langues || []).length;
+      const diplome_ok = (infos.diplome === "oui" || infos.niveau_etude?.includes("Master") || infos.niveau_etude?.includes("Licence")) ? 1 : 0;
 
       const fdScore = new FormData();
       fdScore.append("ville_ok", String(ville_ok));
       fdScore.append("age_ok", String(age_ok));
       fdScore.append("exp_ok", String(exp_ok));
       fdScore.append("nb_skills", String(nb_skills));
-      fdScore.append("sexe_ok", String(sexe_ok));
+      fdScore.append("nb_certifications", String(nb_certifications));
+      fdScore.append("nb_langues", String(nb_langues));
+      fdScore.append("diplome_ok", String(diplome_ok));
 
-      const scoreRes = await fetch(`${FASTAPI_BASE}/score-ml`, { method: "POST", body: fdScore });
-      if (!scoreRes.ok) throw new Error("Modèle ML non disponible");
-      const scoreData = await scoreRes.json();
+      const scoreRes = await fetch(`${FASTAPI_BASE}/score-ml`, { 
+        method: "POST", 
+        body: fdScore 
+      });
+      
+      let score = 0;
+      let decision = "REFUSER";
+      
+      if (scoreRes.ok) {
+        const scoreData = await scoreRes.json();
+        score = scoreData.score;
+        decision = scoreData.decision;
+      } else {
+        // Fallback
+        let total = 0;
+        total += ville_ok ? 25 : 0;
+        total += age_ok ? 20 : 0;
+        total += exp_ok ? 30 : 0;
+        total += Math.min(nb_skills * 3, 15);
+        total += nb_certifications * 2;
+        total += nb_langues * 2;
+        total += diplome_ok ? 10 : 0;
+        score = total;
+        decision = score >= 70 ? "ACCEPTER" : "REFUSER";
+      }
 
-      // Photo
+      // 4. Photo
       let photoData = null;
       try {
         const photoFd = new FormData();
         photoFd.append("file", file);
-        const photoRes = await fetch(`${FASTAPI_BASE}/extract-photo`, { method: "POST", body: photoFd });
+        const photoRes = await fetch(`${FASTAPI_BASE}/extract-photo`, { 
+          method: "POST", 
+          body: photoFd 
+        });
         if (photoRes.ok) photoData = await photoRes.json();
       } catch (err) {
         console.warn("Erreur extraction photo", err);
       }
 
-      // Domaine fiable issu de l'extraction par mots-clés
-      const domaine = infos.domaine || "Non détecté";
-
       return {
-        expert,
-        infos: { ...infos, domaine },
-        scoring: {
-          score_final: scoreData.score,
-          decision: scoreData.decision,
-          details: {
-            ville_ok: { points: ville_ok, max: 1, ok: ville_ok === 1 },
-            age_ok: { points: age_ok, max: 1, ok: age_ok === 1 },
-            exp_ok: { points: exp_ok, max: 1, ok: exp_ok === 1 },
-            nb_skills: { points: nb_skills, max: 10, ok: nb_skills > 0 },
-            sexe_ok: { points: sexe_ok, max: 1, ok: sexe_ok === 1 },
-          }
+        expert: expert,
+        infos: {
+          ...infos,
+          domaine: infos.domaine || "Non detecte",
+          prenom: expert.user?.prenom,
+          nom: expert.user?.nom,
+          nb_certifications: nb_certifications,
+          nb_langues: nb_langues,
         },
+        score: score,
+        decision: decision,
         photo: photoData
       };
     } catch (err) {
@@ -2425,19 +2495,28 @@ function MultiCVComparator({ experts, onClose, token }: { experts: any[], onClos
   };
 
   const comparer = async () => {
-    if (!selectedDomaine) { alert("Veuillez sélectionner un domaine"); return; }
-    if (selectedIds.length === 0) { alert("Sélectionnez au moins un expert"); return; }
+    if (!selectedDomaine) { 
+      alert("Veuillez selectionner un domaine"); 
+      return; 
+    }
+    if (selectedIds.length === 0) { 
+      alert("Selectionnez au moins un expert"); 
+      return; 
+    }
     setLoading(true);
     setResults([]);
     setProgress(0);
+    
     const selectedExperts = filteredExperts.filter(e => selectedIds.includes(e.id));
     const analysisResults: any[] = [];
+    
     for (let i = 0; i < selectedExperts.length; i++) {
       const res = await analyseCV(selectedExperts[i]);
       if (res) analysisResults.push(res);
       setProgress(Math.round(((i + 1) / selectedExperts.length) * 100));
     }
-    analysisResults.sort((a, b) => (b.scoring?.score_final || 0) - (a.scoring?.score_final || 0));
+    
+    analysisResults.sort((a, b) => (b.score || 0) - (a.score || 0));
     setResults(analysisResults);
     setLoading(false);
   };
@@ -2446,53 +2525,43 @@ function MultiCVComparator({ experts, onClose, token }: { experts: any[], onClos
 
   return (
     <div className="mcc-overlay" onClick={onClose}>
-      <div className="mcc-modal" onClick={e => e.stopPropagation()}>
-        {/* En-tête */}
+      <div className="mcc-modal" onClick={(e) => e.stopPropagation()}>
+        {/* En-tete */}
         <div className="mcc-header">
           <div>
-            <div className="mcc-title">Comparateur de candidatures</div>
-            <div className="mcc-subtitle">Analyse automatisée — Gradient Boosting & extraction sémantique</div>
+            <div className="mcc-title">Comparateur d'expert</div>
+            <div className="mcc-subtitle">Analyse par IA (Gradient Boosting)</div>
           </div>
           <button onClick={onClose} className="mcc-close">Fermer</button>
         </div>
 
         <div className="mcc-body">
-          {/* Sélection du domaine */}
+          {/* 1. Choix du domaine */}
           <section className="mcc-section">
             <div className="mcc-section-header">
               <div className="mcc-section-title">1. Choisir un domaine</div>
             </div>
-            <div style={{ padding: "14px 20px", display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <div className="mcc-domain-list">
               {domaines.map(d => (
                 <button
                   key={d}
                   onClick={() => handleDomaineChange(d)}
-                  style={{
-                    padding: "6px 14px",
-                    borderRadius: "2px",
-                    border: `1px solid ${selectedDomaine === d ? "#0F172A" : "#CBD5E1"}`,
-                    background: selectedDomaine === d ? "#0F172A" : "transparent",
-                    color: selectedDomaine === d ? "#fff" : "#1E293B",
-                    cursor: "pointer",
-                    fontSize: 12,
-                    fontWeight: 500,
-                    fontFamily: "inherit",
-                  }}
+                  className={`mcc-domain-btn ${selectedDomaine === d ? "active" : ""}`}
                 >
                   {d}
                 </button>
               ))}
-              {domaines.length === 0 && <span style={{ fontSize: 12, color: "#94A3B8" }}>Aucun domaine disponible</span>}
+              {domaines.length === 0 && <span className="mcc-domain-empty">Aucun domaine disponible</span>}
             </div>
           </section>
 
-          {/* Liste des experts (filtrés par domaine) */}
+          {/* 2. Liste des experts */}
           {selectedDomaine && (
             <section className="mcc-section">
               <div className="mcc-section-header">
                 <div className="mcc-section-title">2. Candidats disponibles <span className="mcc-count">{filteredExperts.length}</span></div>
                 <button onClick={handleSelectAll} className="mcc-btn-ghost">
-                  {selectedIds.length === filteredExperts.length && filteredExperts.length > 0 ? "Désélectionner tout" : "Tout sélectionner"}
+                  {selectedIds.length === filteredExperts.length && filteredExperts.length > 0 ? "Deselectionner tout" : "Tout selectionner"}
                 </button>
               </div>
               <div className="mcc-table-wrap">
@@ -2501,9 +2570,9 @@ function MultiCVComparator({ experts, onClose, token }: { experts: any[], onClos
                     <tr>
                       <th style={{ width: 40 }}></th>
                       <th>Candidat</th>
-                      <th>Domaine (profil)</th>
+                      <th>Domaine</th>
                       <th>Ville</th>
-                      <th>Expérience</th>
+                      <th>Experience</th>
                       <th>Statut</th>
                     </tr>
                   </thead>
@@ -2514,30 +2583,32 @@ function MultiCVComparator({ experts, onClose, token }: { experts: any[], onClos
                         <tr
                           key={exp.id}
                           onClick={() => handleToggleSelect(exp.id)}
-                          className={`mcc-row${isSelected ? " mcc-row--selected" : ""}`}
+                          className={`mcc-row ${isSelected ? "selected" : ""}`}
                         >
-                          <td onClick={e => e.stopPropagation()}>
-                            <input
-                              type="checkbox"
-                              checked={isSelected}
-                              onChange={() => handleToggleSelect(exp.id)}
-                              className="mcc-checkbox"
+                          <td onClick={(e) => e.stopPropagation()}>
+                            <input 
+                              type="checkbox" 
+                              checked={isSelected} 
+                              onChange={() => handleToggleSelect(exp.id)} 
+                              className="mcc-checkbox" 
                             />
-                          </td>
+                           </td>
                           <td className="mcc-td-name">{exp.user?.prenom} {exp.user?.nom}</td>
                           <td>{exp.domaine || "—"}</td>
                           <td>{detectVille(exp.localisation || "")}</td>
                           <td>{exp.annee_debut_exp ? `${new Date().getFullYear() - exp.annee_debut_exp} ans` : "—"}</td>
                           <td>
-                            <span className={`mcc-badge${exp.statut === "valide" ? " mcc-badge--green" : " mcc-badge--amber"}`}>
-                              {exp.statut === "valide" ? "Validé" : "En attente"}
+                            <span className={`mcc-badge ${exp.statut === "valide" ? "green" : "amber"}`}>
+                              {exp.statut === "valide" ? "Valide" : "En attente"}
                             </span>
                           </td>
                         </tr>
                       );
                     })}
                     {filteredExperts.length === 0 && (
-                      <tr><td colSpan={6} style={{ textAlign: "center", padding: "24px", color: "#94A3B8" }}>Aucun expert dans ce domaine</td></tr>
+                      <tr>
+                        <td colSpan={6} className="mcc-empty-row">Aucun expert dans ce domaine</td>
+                      </tr>
                     )}
                   </tbody>
                 </table>
@@ -2545,7 +2616,7 @@ function MultiCVComparator({ experts, onClose, token }: { experts: any[], onClos
             </section>
           )}
 
-          {/* Actions */}
+          {/* 3. Bouton analyser */}
           <div className="mcc-actions">
             {loading && (
               <div className="mcc-progress-bar">
@@ -2555,64 +2626,67 @@ function MultiCVComparator({ experts, onClose, token }: { experts: any[], onClos
             <button
               onClick={comparer}
               disabled={loading || !selectedDomaine || selectedIds.length === 0}
-              className={`mcc-btn-primary${loading || !selectedDomaine || selectedIds.length === 0 ? " mcc-btn--disabled" : ""}`}
+              className={`mcc-btn-primary ${(loading || !selectedDomaine || selectedIds.length === 0) ? "disabled" : ""}`}
             >
-              {loading
-                ? `Analyse en cours — ${progress}%`
-                : `Analyser CV${selectedIds.length > 0 ? ` (${selectedIds.length})` : ""}`}
+              {loading ? `Analyse en cours — ${progress}%` : `Analyser (${selectedIds.length})`}
             </button>
           </div>
 
-          {/* Résultats */}
+          {/* 4. Resultats */}
           {results.length > 0 && (
             <section className="mcc-section">
               <div className="mcc-section-title">Classement — {selectedDomaine}</div>
               {results.map((r, idx) => {
-                const score = r.scoring?.score_final || 0;
-                const decision = r.scoring?.decision || "—";
+                const score = r.score || 0;
+                const decision = r.decision || "—";
                 const infos = r.infos || {};
                 const accepted = decision === "ACCEPTER";
                 const hasPhoto = r.photo?.photo_trouvee === true;
                 const photoSrc = hasPhoto ? `data:${r.photo.photo_format};base64,${r.photo.photo_base64}` : null;
 
                 return (
-                  <div key={idx} className={`mcc-result${idx === 0 ? " mcc-result--top" : ""}`}>
+                  <div key={idx} className={`mcc-result ${idx === 0 ? "top" : ""}`}>
                     <div className="mcc-result-header">
                       <div className="mcc-result-left">
                         <span className="mcc-rank">{idx < 3 ? rankLabels[idx] : `#${idx + 1}`}</span>
                         {photoSrc ? (
                           <img src={photoSrc} alt="Photo" className="mcc-result-photo" />
                         ) : (
-                          <div className="mcc-result-photo-placeholder">📷</div>
+                          <div className="mcc-result-photo-placeholder">Photo</div>
                         )}
                         <div>
                           <div className="mcc-result-name">{r.expert.user?.prenom} {r.expert.user?.nom}</div>
                           <div className="mcc-result-domain">
-                            {infos.domaine ? `Domaine détecté : ${infos.domaine}` : (r.expert.domaine || "Expert")}
+                            {infos.domaine || r.expert.domaine || "Expert"}
                           </div>
                         </div>
                       </div>
                       <div className="mcc-result-right">
-                        <span className="mcc-score" style={{ color: score >= 70 ? "#16A34A" : score >= 50 ? "#D97706" : "#DC2626" }}>
+                        <span className="mcc-ia-badge">IA</span>
+                        <span className={`mcc-score ${score >= 70 ? "green" : score >= 50 ? "orange" : "red"}`}>
                           {score}<span className="mcc-score-max">/100</span>
                         </span>
-                        <span className={`mcc-decision${accepted ? " mcc-decision--accept" : " mcc-decision--reject"}`}>
+                        <span className={`mcc-decision ${accepted ? "accept" : "reject"}`}>
                           {accepted ? "Retenu" : "Non retenu"}
                         </span>
                       </div>
                     </div>
                     <div className="mcc-result-body">
                       <div className="mcc-result-infos">
-                        <div className="mcc-result-infos-title">Données extraites</div>
+                        <div className="mcc-result-infos-title">Donnees extraites</div>
                         <dl className="mcc-dl">
                           {infos.ville && <><dt>Ville</dt><dd>{infos.ville}</dd></>}
-                          {infos.age && <><dt>Âge</dt><dd>{infos.age} ans</dd></>}
-                          {(infos.experience || infos.experience_totale_ans) && <><dt>Expérience</dt><dd>{infos.experience || infos.experience_totale_ans} ans</dd></>}
+                          {infos.age && <><dt>Age</dt><dd>{infos.age} ans</dd></>}
+                          {(infos.experience || infos.experience_totale_ans) && <><dt>Experience</dt><dd>{infos.experience || infos.experience_totale_ans} ans</dd></>}
                           {infos.sexe && <><dt>Genre</dt><dd>{infos.sexe}</dd></>}
+                          {infos.email && <><dt>Email</dt><dd>{infos.email}</dd></>}
+                          {infos.telephone && <><dt>Telephone</dt><dd>{infos.telephone}</dd></>}
+                          {r.infos.nb_certifications !== undefined && <><dt>Certifications</dt><dd>{r.infos.nb_certifications}</dd></>}
+                          {r.infos.nb_langues !== undefined && <><dt>Langues</dt><dd>{r.infos.nb_langues}</dd></>}
                         </dl>
                       </div>
                       <div className="mcc-result-skills">
-                        <div className="mcc-result-infos-title">Compétences</div>
+                        <div className="mcc-result-infos-title">Competences ({infos.skills?.length || 0})</div>
                         <div className="mcc-skills">
                           {(infos.skills || []).slice(0, 8).map((s: string, i: number) => (
                             <span key={i} className="mcc-skill">{s}</span>
@@ -2628,7 +2702,7 @@ function MultiCVComparator({ experts, onClose, token }: { experts: any[], onClos
                           <div className="mcc-skills">
                             {infos.langues.map((l: any, i: number) => (
                               <span key={i} className="mcc-skill">
-                                {l.langue}{l.niveau && l.niveau !== "Non spécifié" ? ` (${l.niveau})` : ''}
+                                {l.langue}{l.niveau && l.niveau !== "Non specifie" ? ` (${l.niveau})` : ''}
                               </span>
                             ))}
                           </div>
@@ -2648,25 +2722,27 @@ function MultiCVComparator({ experts, onClose, token }: { experts: any[], onClos
           position: fixed;
           inset: 0;
           background: rgba(15, 23, 42, 0.6);
+          backdrop-filter: blur(4px);
           display: flex;
           align-items: center;
           justify-content: center;
           z-index: 1000;
+          padding: 20px;
         }
         .mcc-modal {
           background: #FFFFFF;
-          border-radius: 4px;
+          border-radius: 8px;
           width: 100%;
-          max-width: 1020px;
-          max-height: 92vh;
+          max-width: 1100px;
+          max-height: 90vh;
           display: flex;
           flex-direction: column;
           overflow: hidden;
-          box-shadow: 0 8px 32px rgba(15, 23, 42, 0.18);
+          box-shadow: 0 20px 60px rgba(0,0,0,0.3);
         }
         .mcc-header {
           background: #0F172A;
-          padding: 18px 28px;
+          padding: 16px 24px;
           display: flex;
           justify-content: space-between;
           align-items: center;
@@ -2674,34 +2750,29 @@ function MultiCVComparator({ experts, onClose, token }: { experts: any[], onClos
         }
         .mcc-title {
           color: #F8FAFC;
-          font-size: 15px;
+          font-size: 16px;
           font-weight: 600;
-          letter-spacing: 0.01em;
         }
         .mcc-subtitle {
           color: #64748B;
           font-size: 11px;
           margin-top: 2px;
-          letter-spacing: 0.04em;
-          text-transform: uppercase;
         }
         .mcc-close {
           background: transparent;
           border: 1px solid #334155;
           color: #94A3B8;
           font-size: 12px;
-          padding: 5px 14px;
-          border-radius: 2px;
+          padding: 4px 12px;
+          border-radius: 4px;
           cursor: pointer;
-          letter-spacing: 0.03em;
-          transition: border-color 0.15s, color 0.15s;
         }
         .mcc-close:hover {
           border-color: #94A3B8;
           color: #F1F5F9;
         }
         .mcc-body {
-          padding: 24px 28px;
+          padding: 20px 24px;
           overflow-y: auto;
           flex: 1;
           background: #F8FAFC;
@@ -2709,7 +2780,7 @@ function MultiCVComparator({ experts, onClose, token }: { experts: any[], onClos
         .mcc-section {
           background: #FFFFFF;
           border: 1px solid #E2E8F0;
-          border-radius: 4px;
+          border-radius: 8px;
           margin-bottom: 16px;
           overflow: hidden;
         }
@@ -2717,19 +2788,15 @@ function MultiCVComparator({ experts, onClose, token }: { experts: any[], onClos
           font-size: 12px;
           font-weight: 700;
           color: #0F172A;
-          letter-spacing: 0.06em;
           text-transform: uppercase;
-          padding: 14px 20px;
+          padding: 12px 16px;
           border-bottom: 1px solid #F1F5F9;
-          display: flex;
-          align-items: center;
-          gap: 8px;
         }
         .mcc-section-header {
           display: flex;
           justify-content: space-between;
           align-items: center;
-          padding: 14px 20px;
+          padding: 12px 16px;
           border-bottom: 1px solid #F1F5F9;
         }
         .mcc-section-header .mcc-section-title {
@@ -2737,17 +2804,42 @@ function MultiCVComparator({ experts, onClose, token }: { experts: any[], onClos
           border: none;
         }
         .mcc-count {
-          display: inline-block;
           background: #F1F5F9;
           color: #475569;
           font-size: 11px;
           font-weight: 600;
           padding: 1px 7px;
-          border-radius: 2px;
-          letter-spacing: 0.02em;
+          border-radius: 12px;
+          margin-left: 8px;
+        }
+        .mcc-domain-list {
+          padding: 12px 16px;
+          display: flex;
+          gap: 8px;
+          flex-wrap: wrap;
+        }
+        .mcc-domain-btn {
+          padding: 5px 12px;
+          border-radius: 20px;
+          border: 1px solid #CBD5E1;
+          background: transparent;
+          color: #1E293B;
+          cursor: pointer;
+          font-size: 12px;
+          font-weight: 500;
+        }
+        .mcc-domain-btn.active {
+          background: #0F172A;
+          border-color: #0F172A;
+          color: #fff;
+        }
+        .mcc-domain-empty {
+          font-size: 12px;
+          color: #94A3B8;
+          padding: 8px 0;
         }
         .mcc-table-wrap {
-          max-height: 280px;
+          max-height: 300px;
           overflow-y: auto;
         }
         .mcc-table {
@@ -2755,21 +2847,17 @@ function MultiCVComparator({ experts, onClose, token }: { experts: any[], onClos
           border-collapse: collapse;
           font-size: 13px;
         }
-        .mcc-table thead tr {
-          position: sticky;
-          top: 0;
-          background: #F8FAFC;
-          z-index: 1;
-        }
         .mcc-table th {
-          padding: 9px 16px;
+          padding: 10px 12px;
           text-align: left;
           font-size: 11px;
           font-weight: 700;
           color: #64748B;
-          letter-spacing: 0.05em;
           text-transform: uppercase;
           border-bottom: 1px solid #E2E8F0;
+          background: #F8FAFC;
+          position: sticky;
+          top: 0;
         }
         .mcc-row {
           cursor: pointer;
@@ -2779,16 +2867,12 @@ function MultiCVComparator({ experts, onClose, token }: { experts: any[], onClos
         .mcc-row:hover {
           background: #F8FAFC;
         }
-        .mcc-row--selected {
+        .mcc-row.selected {
           background: #F0FDF4;
         }
-        .mcc-row--selected:hover {
-          background: #DCFCE7;
-        }
         .mcc-table td {
-          padding: 9px 16px;
+          padding: 10px 12px;
           color: #1E293B;
-          vertical-align: middle;
         }
         .mcc-td-name {
           font-weight: 500;
@@ -2801,31 +2885,33 @@ function MultiCVComparator({ experts, onClose, token }: { experts: any[], onClos
         }
         .mcc-badge {
           display: inline-block;
-          padding: 2px 9px;
-          border-radius: 2px;
-          font-size: 11px;
+          padding: 2px 8px;
+          border-radius: 12px;
+          font-size: 10px;
           font-weight: 600;
-          letter-spacing: 0.03em;
           text-transform: uppercase;
         }
-        .mcc-badge--green {
+        .mcc-badge.green {
           background: #DCFCE7;
           color: #166534;
         }
-        .mcc-badge--amber {
+        .mcc-badge.amber {
           background: #FEF9C3;
           color: #854D0E;
+        }
+        .mcc-empty-row {
+          text-align: center;
+          padding: 24px;
+          color: #94A3B8;
         }
         .mcc-btn-ghost {
           background: transparent;
           border: 1px solid #CBD5E1;
           color: #475569;
-          font-size: 12px;
-          padding: 5px 14px;
-          border-radius: 2px;
+          font-size: 11px;
+          padding: 4px 10px;
+          border-radius: 4px;
           cursor: pointer;
-          letter-spacing: 0.02em;
-          transition: border-color 0.15s, color 0.15s;
         }
         .mcc-btn-ghost:hover {
           border-color: #0F172A;
@@ -2842,18 +2928,16 @@ function MultiCVComparator({ experts, onClose, token }: { experts: any[], onClos
           background: #0F172A;
           color: #F8FAFC;
           border: none;
-          border-radius: 2px;
-          padding: 10px 24px;
+          border-radius: 6px;
+          padding: 8px 20px;
           font-size: 13px;
           font-weight: 600;
           cursor: pointer;
-          letter-spacing: 0.03em;
-          transition: background 0.15s;
         }
-        .mcc-btn-primary:hover:not(.mcc-btn--disabled) {
+        .mcc-btn-primary:hover {
           background: #1E293B;
         }
-        .mcc-btn--disabled {
+        .mcc-btn-primary.disabled {
           background: #CBD5E1;
           cursor: not-allowed;
         }
@@ -2861,45 +2945,26 @@ function MultiCVComparator({ experts, onClose, token }: { experts: any[], onClos
           width: 100%;
           height: 2px;
           background: #E2E8F0;
-          border-radius: 1px;
+          border-radius: 2px;
           overflow: hidden;
         }
         .mcc-progress-fill {
           height: 100%;
           background: #0F172A;
-          border-radius: 1px;
           transition: width 0.3s ease;
-        }
-        .mcc-empty {
-          background: #FFFFFF;
-          border: 1px solid #E2E8F0;
-          border-radius: 4px;
-          padding: 36px;
-          text-align: center;
-          margin-bottom: 16px;
-        }
-        .mcc-empty-title {
-          font-size: 14px;
-          font-weight: 600;
-          color: #0F172A;
-          margin-bottom: 4px;
-        }
-        .mcc-empty-sub {
-          font-size: 12px;
-          color: #64748B;
         }
         .mcc-result {
           background: #FFFFFF;
           border: 1px solid #E2E8F0;
-          border-radius: 4px;
-          margin-bottom: 10px;
+          border-radius: 8px;
+          margin-bottom: 12px;
           overflow: hidden;
         }
-        .mcc-result--top {
+        .mcc-result.top {
           border-color: #0F172A;
         }
         .mcc-result-header {
-          padding: 14px 20px;
+          padding: 12px 16px;
           border-bottom: 1px solid #F1F5F9;
           display: flex;
           justify-content: space-between;
@@ -2907,145 +2972,141 @@ function MultiCVComparator({ experts, onClose, token }: { experts: any[], onClos
           flex-wrap: wrap;
           gap: 12px;
         }
-        .mcc-result--top .mcc-result-header {
-          background: #F8FAFC;
-        }
         .mcc-result-left {
           display: flex;
           align-items: center;
-          gap: 14px;
+          gap: 12px;
         }
         .mcc-rank {
-          font-size: 11px;
+          font-size: 12px;
           font-weight: 700;
           color: #64748B;
-          letter-spacing: 0.06em;
-          text-transform: uppercase;
-          min-width: 28px;
+          min-width: 32px;
         }
-        .mcc-result--top .mcc-rank {
+        .mcc-result.top .mcc-rank {
           color: #0F172A;
         }
         .mcc-result-photo {
-          width: 44px;
-          height: 44px;
-          border-radius: 2px;
+          width: 40px;
+          height: 40px;
+          border-radius: 50%;
           object-fit: cover;
           border: 1px solid #E2E8F0;
-          background: #F8FAFC;
         }
         .mcc-result-photo-placeholder {
-          width: 44px;
-          height: 44px;
-          border-radius: 2px;
+          width: 40px;
+          height: 40px;
+          border-radius: 50%;
           background: #F1F5F9;
           display: flex;
           align-items: center;
           justify-content: center;
-          font-size: 20px;
+          font-size: 16px;
           color: #94A3B8;
-          border: 1px solid #E2E8F0;
         }
         .mcc-result-name {
-          font-size: 15px;
+          font-size: 14px;
           font-weight: 600;
           color: #0F172A;
         }
         .mcc-result-domain {
-          font-size: 12px;
+          font-size: 11px;
           color: #64748B;
-          margin-top: 1px;
+          margin-top: 2px;
         }
         .mcc-result-right {
           display: flex;
           align-items: center;
-          gap: 14px;
+          gap: 12px;
+        }
+        .mcc-ia-badge {
+          font-size: 10px;
+          background: #EDE9FE;
+          color: #6D28D9;
+          padding: 2px 8px;
+          border-radius: 20px;
         }
         .mcc-score {
-          font-size: 22px;
+          font-size: 20px;
           font-weight: 700;
         }
+        .mcc-score.green { color: #16A34A; }
+        .mcc-score.orange { color: #D97706; }
+        .mcc-score.red { color: #DC2626; }
         .mcc-score-max {
-          font-size: 13px;
+          font-size: 12px;
           font-weight: 400;
           color: #94A3B8;
           margin-left: 2px;
         }
         .mcc-decision {
           display: inline-block;
-          padding: 3px 11px;
-          border-radius: 2px;
-          font-size: 11px;
+          padding: 3px 10px;
+          border-radius: 20px;
+          font-size: 10px;
           font-weight: 700;
-          letter-spacing: 0.05em;
           text-transform: uppercase;
         }
-        .mcc-decision--accept {
+        .mcc-decision.accept {
           background: #DCFCE7;
           color: #166534;
         }
-        .mcc-decision--reject {
+        .mcc-decision.reject {
           background: #FEE2E2;
           color: #991B1B;
         }
         .mcc-result-body {
-          padding: 16px 20px;
+          padding: 12px 16px;
           display: flex;
           flex-wrap: wrap;
-          gap: 24px;
+          gap: 20px;
         }
-        .mcc-result-infos {
+        .mcc-result-infos, .mcc-result-langues {
           flex: 1;
-          min-width: 180px;
-        }
-        .mcc-result-langues {
-          flex: 1;
-          min-width: 180px;
-        }
-        .mcc-result-infos-title {
-          font-size: 11px;
-          font-weight: 700;
-          color: #64748B;
-          letter-spacing: 0.05em;
-          text-transform: uppercase;
-          margin-bottom: 10px;
-        }
-        .mcc-dl {
-          display: grid;
-          grid-template-columns: auto 1fr;
-          gap: 4px 12px;
-          margin: 0;
-        }
-        .mcc-dl dt {
-          font-size: 12px;
-          font-weight: 600;
-          color: #475569;
-        }
-        .mcc-dl dd {
-          font-size: 12px;
-          color: #1E293B;
-          margin: 0;
+          min-width: 160px;
         }
         .mcc-result-skills {
           flex: 2;
           min-width: 200px;
         }
+        .mcc-result-infos-title {
+          font-size: 10px;
+          font-weight: 700;
+          color: #64748B;
+          text-transform: uppercase;
+          margin-bottom: 8px;
+        }
+        .mcc-dl {
+          display: grid;
+          grid-template-columns: auto 1fr;
+          gap: 4px 10px;
+          margin: 0;
+        }
+        .mcc-dl dt {
+          font-size: 11px;
+          font-weight: 600;
+          color: #475569;
+        }
+        .mcc-dl dd {
+          font-size: 11px;
+          color: #1E293B;
+          margin: 0;
+        }
         .mcc-skills {
           display: flex;
           flex-wrap: wrap;
-          gap: 6px;
+          gap: 5px;
         }
         .mcc-skill {
           background: #F1F5F9;
           color: #334155;
-          padding: 3px 9px;
-          border-radius: 2px;
-          font-size: 11px;
+          padding: 3px 8px;
+          border-radius: 20px;
+          font-size: 10px;
           font-weight: 500;
-          letter-spacing: 0.02em;
         }
         .mcc-skill-more {
-          font-size: 11px;
+          font-size: 10px;
           color: #94A3B8;
           padding: 3px 0;
         }

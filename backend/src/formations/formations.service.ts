@@ -17,7 +17,6 @@ export class FormationsService {
     private mailService: MailService,
   ) {}
 
-  // ⚠️ CORRIGÉ : Supprimé relations['expert', 'expert.user']
   private async findOneOrFail(id: number): Promise<Formation> {
     const formation = await this.formationRepo.findOne({ 
       where: { id }
@@ -68,11 +67,15 @@ export class FormationsService {
     return saved;
   }
 
+  // ✅ AJOUT DE CETTE METHODE MANQUANTE
   async findByExpert(expertId: number): Promise<Formation[]> {
-    return this.formationRepo.find({ 
-      where: { expertId }, 
+    console.log(`🔍 Recherche formations pour expertId: ${expertId}`);
+    const formations = await this.formationRepo.find({ 
+      where: { expertId },
       order: { createdAt: 'DESC' } 
     });
+    console.log(`🔍 Trouvé ${formations.length} formations`);
+    return formations;
   }
 
   // ==================== ADMIN ENDPOINTS ====================
@@ -132,7 +135,6 @@ export class FormationsService {
     return saved;
   }
 
-  // ⚠️ CORRIGÉ : Supprimé relations['expert', 'expert.user']
   async findAll(): Promise<Formation[]> {
     console.log("🔍 Recherche de toutes les formations");
     const result = await this.formationRepo.find({ 
@@ -142,7 +144,6 @@ export class FormationsService {
     return result;
   }
 
-  // ⚠️ CORRIGÉ : Supprimé relations['expert', 'expert.user']
   async findByStatut(statut: string): Promise<Formation[]> {
     console.log(`🔍 Recherche des formations avec statut: ${statut}`);
     const result = await this.formationRepo.find({

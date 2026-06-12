@@ -343,8 +343,12 @@ function ProposerFormationModal({ onClose, onSuccess, expertData, user, tk }: { 
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault(); 
-    if (!step1Valid) { alert("Veuillez remplir tous les champs requis (titre, description, domaine)"); return; }
+    e.preventDefault();
+    
+    if (!step1Valid) { 
+      alert("Veuillez remplir tous les champs requis (titre, description, domaine)"); 
+      return; 
+    }
     
     const hasValidFormateur = formateurs.some(f => f.prenom.trim() && f.nom.trim());
     if (!hasValidFormateur) {
@@ -353,50 +357,72 @@ function ProposerFormationModal({ onClose, onSuccess, expertData, user, tk }: { 
     }
     
     setSubmitting(true);
+    
     try {
-      const fd = new FormData(); 
-      Object.entries(form).forEach(([k, v]) => {
-        if (v !== null && v !== undefined && v !== "") {
-          fd.append(k, String(v));
-        }
-      });
-      fd.append("a_la_une", "false"); 
-      fd.append("statut", "en_attente"); 
-      if (!form.gratuit && form.prix) fd.append("prix", form.prix); 
-      if (imageFile) fd.append("image", imageFile);
+      const fd = new FormData();
       
+      // Champs texte
+      fd.append("titre", form.titre);
+      fd.append("description", form.description);
+      fd.append("domaine", form.domaine);
+      fd.append("mode", form.mode);
+      fd.append("duree", form.duree);
+      fd.append("localisation", form.localisation);
+      fd.append("niveau", form.niveau);
+      fd.append("type", form.type);
+      fd.append("gratuit", String(form.gratuit));
+      if (form.prix) fd.append("prix", form.prix);
+      fd.append("certifiante", String(form.certifiante));
+      fd.append("places_limitees", String(form.places_limitees));
+      if (form.places_disponibles) fd.append("places_disponibles", form.places_disponibles);
+      if (form.dateDebut) fd.append("dateDebut", form.dateDebut);
+      if (form.dateFin) fd.append("dateFin", form.dateFin);
+      if (form.lien_formation) fd.append("lien_formation", form.lien_formation);
+      fd.append("a_la_une", "false");
+      fd.append("statut", "en_attente");
+      
+      // ✅ IMPORTANT - Envoi des formateurs
       const formateursData = formateurs.map(f => ({
         prenom: f.prenom,
         nom: f.nom,
         domaine: f.domaine,
         bio: f.bio
       }));
+      console.log("📤 Envoi formateurs:", formateursData);
       fd.append("formateur_details", JSON.stringify(formateursData));
       
+      // Image principale
+      if (imageFile) {
+        fd.append("image", imageFile);
+      }
+      
+      // Images des formateurs
       formateurs.forEach((f, idx) => {
         if (f.imageFile) {
           fd.append(`formateur_image_${idx}`, f.imageFile);
         }
       });
       
-      const res = await fetch(`${BASE}/formations/expert/proposer`, { 
-        method: "POST", 
-        headers: { Authorization: `Bearer ${tk()}` }, 
-        body: fd 
+      const res = await fetch(`${BASE}/formations/expert/proposer`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${tk()}` },
+        body: fd,
       });
       
-      if (res.ok) { 
-        onSuccess(); 
-        onClose(); 
-      } else { 
-        const err = await res.json().catch(() => ({ message: "Erreur serveur" })); 
-        alert(`Erreur : ${err.message || "Impossible de soumettre"}`); 
+      if (res.ok) {
+        console.log("✅ Formation créée avec succès");
+        onSuccess();
+        onClose();
+      } else {
+        const errorText = await res.text();
+        console.error("❌ Erreur:", errorText);
+        alert(`Erreur: ${errorText}`);
       }
-    } catch (err) { 
-      console.error(err);
-      alert("Erreur réseau"); 
-    } finally { 
-      setSubmitting(false); 
+    } catch (err) {
+      console.error("❌ Erreur réseau:", err);
+      alert("Erreur réseau");
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -2134,127 +2160,242 @@ export default function DashboardExpert() {
               </div>
             )}
 
-            {/* FORMATIONS */}
-            {tab === "formations" && (
-              <div className="fade-up">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20, flexWrap: "wrap", gap: 12 }}>
-                  <div><h2 style={{ fontWeight: 800, fontSize: 20, color: "#0A2540" }}>Mes formations proposées</h2><div style={{ fontSize: 13, color: "#8A9AB5", marginTop: 2 }}>{formations.length} formation(s)</div></div>
-                  <button style={{ background: "#F7B500", color: "#0A2540", border: "none", borderRadius: 10, padding: "11px 20px", fontWeight: 800, fontSize: 13.5, cursor: "pointer", fontFamily: "inherit", display: "flex", alignItems: "center", gap: 7 }} onClick={() => setShowFormationModal(true)}>
-                    <FaPlus size={12} /> Proposer une formation
-                  </button>
+           {/* FORMATIONS */}
+{tab === "formations" && (
+  <div className="fade-up">
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20, flexWrap: "wrap", gap: 12 }}>
+      <div>
+        <h2 style={{ fontWeight: 800, fontSize: 20, color: "#0A2540" }}>Mes formations proposées</h2>
+        <div style={{ fontSize: 13, color: "#8A9AB5", marginTop: 2 }}>{formations.length} formation(s)</div>
+      </div>
+      <button 
+        style={{ background: "#F7B500", color: "#0A2540", border: "none", borderRadius: 10, padding: "11px 20px", fontWeight: 800, fontSize: 13.5, cursor: "pointer", fontFamily: "inherit", display: "flex", alignItems: "center", gap: 7 }} 
+        onClick={() => setShowFormationModal(true)}
+      >
+        <FaPlus size={12} /> Proposer une formation
+      </button>
+    </div>
+
+    {formations.length === 0 ? (
+      <div className="card" style={{ padding: "60px 0", textAlign: "center" }}>
+        <div style={{ width: 72, height: 72, borderRadius: 20, background: "#F0F9FF", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 16px" }}>
+          <FaBook style={{ fontSize: 32, color: "#3B82F6" }} />
+        </div>
+        <div style={{ fontWeight: 700, fontSize: 17, color: "#0A2540", marginBottom: 8 }}>Aucune formation proposée</div>
+        <div style={{ color: "#64748B", fontSize: 13, marginBottom: 20 }}>Proposez votre première formation à nos startups.</div>
+        <button 
+          style={{ background: "#F7B500", color: "#0A2540", border: "none", borderRadius: 10, padding: "12px 24px", fontWeight: 800, fontSize: 14, cursor: "pointer", fontFamily: "inherit", display: "inline-flex", alignItems: "center", gap: 7 }} 
+          onClick={() => setShowFormationModal(true)}
+        >
+          <FaPlus size={12} /> Proposer une formation
+        </button>
+      </div>
+    ) : (
+      formations.map(f => (
+        <div key={f.id} className="card" style={{ marginBottom: 14, borderLeft: `4px solid ${f.statut === "publie" ? "#10B981" : f.statut === "refuse" ? "#EF4444" : "#F7B500"}` }}>
+          <div style={{ padding: "20px 24px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
+              <div style={{ flex: 1 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8, flexWrap: "wrap" }}>
+                  <div style={{ fontWeight: 700, fontSize: 15, color: "#0A2540" }}>{f.titre}</div>
+                  {f.certifiante && (
+                    <span style={{ background: "linear-gradient(135deg,#7C3AED,#5B21B6)", color: "#fff", borderRadius: 99, padding: "2px 10px", fontSize: 10.5, fontWeight: 700, display: "flex", alignItems: "center", gap: 4 }}>
+                      <FaCertificate size={9} /> Certifiante
+                    </span>
+                  )}
                 </div>
-                {formations.length === 0 ? (
-                  <div className="card" style={{ padding: "60px 0", textAlign: "center" }}>
-                    <div style={{ width: 72, height: 72, borderRadius: 20, background: "#F0F9FF", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 16px" }}><FaBook style={{ fontSize: 32, color: "#3B82F6" }} /></div>
-                    <div style={{ fontWeight: 700, fontSize: 17, color: "#0A2540", marginBottom: 8 }}>Aucune formation proposée</div>
-                    <div style={{ color: "#64748B", fontSize: 13, marginBottom: 20 }}>Proposez votre première formation à nos startups.</div>
-                    <button style={{ background: "#F7B500", color: "#0A2540", border: "none", borderRadius: 10, padding: "12px 24px", fontWeight: 800, fontSize: 14, cursor: "pointer", fontFamily: "inherit", display: "inline-flex", alignItems: "center", gap: 7 }} onClick={() => setShowFormationModal(true)}>
-                      <FaPlus size={12} /> Proposer une formation
-                    </button>
-                  </div>
-                ) : (
-                  formations.map(f => (
-                    <div key={f.id} className="card" style={{ marginBottom: 14, borderLeft: `4px solid ${f.statut === "publie" ? "#10B981" : f.statut === "refuse" ? "#EF4444" : "#F7B500"}` }}>
-                      <div style={{ padding: "20px 24px" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
-                          <div style={{ flex: 1 }}>
-                            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8, flexWrap: "wrap" }}>
-                              <div style={{ fontWeight: 700, fontSize: 15, color: "#0A2540" }}>{f.titre}</div>
-                              {f.certifiante && <span style={{ background: "linear-gradient(135deg,#7C3AED,#5B21B6)", color: "#fff", borderRadius: 99, padding: "2px 10px", fontSize: 10.5, fontWeight: 700, display: "flex", alignItems: "center", gap: 4 }}><FaCertificate size={9} /> Certifiante</span>}
-                            </div>
-                            <div style={{ fontSize: 12, color: "#64748B", marginBottom: 8, display: "flex", flexWrap: "wrap", gap: 8 }}>
-                              {f.domaine && <span className="chip"><FaTag size={9} /> {f.domaine}</span>}
-                              {f.mode && <span className="chip">{f.mode === "en_ligne" ? "En ligne" : f.mode === "presentiel" ? "Présentiel" : "Hybride"}</span>}
-                              {f.duree && <span className="chip"><FaClock size={9} /> {f.duree}</span>}
-                              {f.gratuit ? <span style={{ background: "#ECFDF5", color: "#059669", borderRadius: 99, padding: "2px 8px", fontSize: 10, fontWeight: 700 }}>Gratuit</span> : f.prix ? <span style={{ background: "#FFF8E1", color: "#B45309", borderRadius: 99, padding: "2px 8px", fontSize: 10, fontWeight: 700 }}>{f.prix} DT</span> : null}
-                            </div>
-                            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                              {f.formateur_details && Array.isArray(f.formateur_details) && f.formateur_details.length > 0 && (
-                                <div>
-                                  <div style={{ fontSize: 11, fontWeight: 600, color: "#0A2540", marginTop: 4, marginBottom: 6 }}>Formateur(s) :</div>
-                                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                                    {f.formateur_details.map((fd: any, idx: number) => (
-                                      <div key={idx} className="chip" style={{ padding: "4px 12px", background: "#F3E8FF", borderColor: "#DDD6FE" }}>
-                                        {fd.image && <img src={`${BASE}/uploads/formateurs/${fd.image}`} style={{ width: 24, height: 24, borderRadius: "50%", objectFit: "cover" }} alt="" />}
-                                        <span><strong>{fd.prenom} {fd.nom}</strong> {fd.domaine && `· ${fd.domaine}`}</span>
-                                      </div>
-                                    ))}
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                            {f.description && <div style={{ fontSize: 13, color: "#475569", lineHeight: 1.65, maxWidth: 560, marginTop: 8 }}>{f.description?.slice(0, 140)}{f.description?.length > 140 ? "..." : ""}</div>}
-                            <div style={{ fontSize: 11, color: "#8A9AB5", marginTop: 8 }}>Soumis le {new Date(f.createdAt).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" })}</div>
-                          </div>
-                          <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-end" }}>
-                            <span className={`status-badge ${f.statut === "publie" ? "sb-green" : f.statut === "refuse" ? "sb-red" : "sb-yellow"}`}>
-                              {f.statut === "publie" ? <><FaCheck size={10} /> Publiée</> : f.statut === "refuse" ? <><FaTimes size={10} /> Refusée</> : <><FaClock size={10} /> En attente</>}
-                            </span>
-                            {f.statut === "publie" && f.certifiante && (
-                              <button style={{ background: "linear-gradient(135deg,#7C3AED,#5B21B6)", color: "#fff", border: "none", borderRadius: 9, padding: "8px 14px", fontSize: 12, cursor: "pointer", fontFamily: "inherit", fontWeight: 700, display: "flex", alignItems: "center", gap: 5 }}
-                                onClick={() => { setCertificationFormation(f); setCertificationClient(null); setShowCertificationModal(true); }}>
-                                <FaCertificate size={11} /> Envoyer certif.
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      </div>
+                
+                <div style={{ fontSize: 12, color: "#64748B", marginBottom: 8, display: "flex", flexWrap: "wrap", gap: 8 }}>
+                  {f.domaine && <span className="chip"><FaTag size={9} /> {f.domaine}</span>}
+                  {f.mode && <span className="chip">{f.mode === "en_ligne" ? "En ligne" : f.mode === "presentiel" ? "Présentiel" : "Hybride"}</span>}
+                  {f.duree && <span className="chip"><FaClock size={9} /> {f.duree}</span>}
+                  {f.gratuit ? (
+                    <span style={{ background: "#ECFDF5", color: "#059669", borderRadius: 99, padding: "2px 8px", fontSize: 10, fontWeight: 700 }}>Gratuit</span>
+                  ) : f.prix ? (
+                    <span style={{ background: "#FFF8E1", color: "#B45309", borderRadius: 99, padding: "2px 8px", fontSize: 10, fontWeight: 700 }}>{f.prix} DT</span>
+                  ) : null}
+                </div>
+
+                {/* AFFICHAGE FORMATEUR CORRIGÉ */}
+                {f.formateur_details && Array.isArray(f.formateur_details) && f.formateur_details.length > 0 ? (
+                  <div style={{ marginTop: 8, marginBottom: 8 }}>
+                    <div style={{ fontSize: 11, fontWeight: 600, color: "#64748B", marginBottom: 6, display: "flex", alignItems: "center", gap: 4 }}>
+                      <FaUser size={10} /> Formateur(s) :
                     </div>
-                  ))
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                      {f.formateur_details.map((fd: any, idx: number) => (
+                        <div key={idx} style={{ background: "#F3E8FF", border: "1px solid #DDD6FE", borderRadius: 20, padding: "4px 12px", display: "flex", alignItems: "center", gap: 6 }}>
+                          {fd.image && (
+                            <img 
+                              src={`${BASE}/uploads/formateurs/${fd.image}`} 
+                              style={{ width: 22, height: 22, borderRadius: "50%", objectFit: "cover" }} 
+                              alt="" 
+                              onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
+                            />
+                          )}
+                          <span style={{ fontSize: 12, fontWeight: 600, color: "#0A2540" }}>
+                            {fd.prenom || ""} {fd.nom || ""}
+                          </span>
+                          {fd.domaine && (
+                            <span style={{ fontSize: 10, color: "#6B7280" }}>({fd.domaine})</span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : f.formateur ? (
+                  <div style={{ marginTop: 8, marginBottom: 8, fontSize: 12, color: "#6B7280", display: "flex", alignItems: "center", gap: 4 }}>
+                    <FaUser size={10} /> Formateur : {f.formateur}
+                  </div>
+                ) : null}
+
+                {f.description && (
+                  <div style={{ fontSize: 13, color: "#475569", lineHeight: 1.65, maxWidth: 560, marginTop: 8 }}>
+                    {f.description?.slice(0, 140)}{f.description?.length > 140 ? "..." : ""}
+                  </div>
+                )}
+                
+                <div style={{ fontSize: 11, color: "#8A9AB5", marginTop: 8 }}>
+                  Soumis le {new Date(f.createdAt).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" })}
+                </div>
+              </div>
+              
+              <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-end" }}>
+                <span className={`status-badge ${f.statut === "publie" ? "sb-green" : f.statut === "refuse" ? "sb-red" : "sb-yellow"}`}>
+                  {f.statut === "publie" ? <><FaCheck size={10} /> Publiée</> : f.statut === "refuse" ? <><FaTimes size={10} /> Refusée</> : <><FaClock size={10} /> En attente</>}
+                </span>
+                {f.statut === "publie" && f.certifiante && (
+                  <button 
+                    style={{ background: "linear-gradient(135deg,#7C3AED,#5B21B6)", color: "#fff", border: "none", borderRadius: 9, padding: "8px 14px", fontSize: 12, cursor: "pointer", fontFamily: "inherit", fontWeight: 700, display: "flex", alignItems: "center", gap: 5 }}
+                    onClick={() => { setCertificationFormation(f); setCertificationClient(null); setShowCertificationModal(true); }}
+                  >
+                    <FaCertificate size={11} /> Envoyer certif.
+                  </button>
                 )}
               </div>
-            )}
+            </div>
+          </div>
+        </div>
+      ))
+    )}
+  </div>
+)}
 
-            {/* PODCASTS */}
-            {tab === "podcasts" && (
-              <div className="fade-up">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20, flexWrap: "wrap", gap: 12 }}>
-                  <div><h2 style={{ fontWeight: 800, fontSize: 20, color: "#0A2540" }}>Mes podcasts proposés</h2><div style={{ fontSize: 13, color: "#8A9AB5", marginTop: 2 }}>{podcasts.length} podcast(s)</div></div>
-                  <button style={{ background: "#7C3AED", color: "#fff", border: "none", borderRadius: 10, padding: "11px 20px", fontWeight: 800, fontSize: 13.5, cursor: "pointer", fontFamily: "inherit", display: "flex", alignItems: "center", gap: 7 }} onClick={() => setShowCreatePodcastModal(true)}>
-                    <FaPlus size={12} /> Proposer un podcast
-                  </button>
-                </div>
-                {podcasts.length === 0 ? (
-                  <div className="card" style={{ padding: "60px 0", textAlign: "center" }}>
-                    <div style={{ width: 72, height: 72, borderRadius: 20, background: "#F3F0FF", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 16px" }}><FaMicrophone style={{ fontSize: 32, color: "#7C3AED" }} /></div>
-                    <div style={{ fontWeight: 700, fontSize: 17, color: "#0A2540", marginBottom: 8 }}>Aucun podcast proposé</div>
-                    <div style={{ color: "#64748B", fontSize: 13, marginBottom: 20 }}>Partagez votre expertise via des podcasts audio.</div>
-                    <button style={{ background: "#7C3AED", color: "#fff", border: "none", borderRadius: 10, padding: "12px 24px", fontWeight: 800, fontSize: 14, cursor: "pointer", fontFamily: "inherit", display: "inline-flex", alignItems: "center", gap: 7 }} onClick={() => setShowCreatePodcastModal(true)}>
-                      <FaPlus size={12} /> Proposer un podcast
-                    </button>
+ {/* ==================== PODCASTS ==================== */}
+{tab === "podcasts" && (
+  <div className="fade-up">
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20, flexWrap: "wrap", gap: 12 }}>
+      <div>
+        <h2 style={{ fontWeight: 800, fontSize: 20, color: "#0A2540" }}>Mes podcasts proposés</h2>
+        <div style={{ fontSize: 13, color: "#8A9AB5", marginTop: 2 }}>{podcasts.length} podcast(s)</div>
+      </div>
+      <button 
+        style={{ background: "#7C3AED", color: "#fff", border: "none", borderRadius: 10, padding: "11px 20px", fontWeight: 800, fontSize: 13.5, cursor: "pointer", display: "flex", alignItems: "center", gap: 7 }} 
+        onClick={() => setShowCreatePodcastModal(true)}
+      >
+        <FaPlus size={12} /> Proposer un podcast
+      </button>
+    </div>
+
+    {podcasts.length === 0 ? (
+      <div className="card" style={{ padding: "60px 0", textAlign: "center" }}>
+        <div style={{ width: 72, height: 72, borderRadius: 20, background: "#F3F0FF", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 16px" }}>
+          <FaMicrophone style={{ fontSize: 32, color: "#7C3AED" }} />
+        </div>
+        <div style={{ fontWeight: 700, fontSize: 17, color: "#0A2540", marginBottom: 8 }}>Aucun podcast proposé</div>
+        <div style={{ color: "#64748B", fontSize: 13, marginBottom: 20 }}>Partagez votre expertise via des podcasts.</div>
+        <button 
+          style={{ background: "#7C3AED", color: "#fff", border: "none", borderRadius: 10, padding: "12px 24px", fontWeight: 800, fontSize: 14, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 7 }} 
+          onClick={() => setShowCreatePodcastModal(true)}
+        >
+          <FaPlus size={12} /> Proposer un podcast
+        </button>
+      </div>
+    ) : (
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        {podcasts.map((p) => (
+          <div key={p.id} className="card" style={{ borderLeft: `4px solid ${p.statut === "publie" ? "#10B981" : p.statut === "refuse" ? "#EF4444" : "#F7B500"}` }}>
+            <div style={{ padding: "20px 24px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
+                
+                {/* Informations gauche */}
+                <div style={{ flex: 1, minWidth: 200 }}>
+                  <div style={{ fontWeight: 700, fontSize: 16, color: "#0A2540", marginBottom: 8 }}>{p.titre}</div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+                    {p.auteur && (
+                      <span className="chip" style={{ background: "#F3E8FF" }}>
+                        <FaMicrophone size={10} style={{ marginRight: 5 }} /> {p.auteur}
+                      </span>
+                    )}
+                    {p.domaine && (
+                      <span className="chip" style={{ background: "#EFF6FF" }}>
+                        <FaTag size={10} style={{ marginRight: 5 }} /> {p.domaine}
+                      </span>
+                    )}
                   </div>
-                ) : (
-                  podcasts.map(p => (
-                    <div key={p.id} className="card" style={{ marginBottom: 14, borderLeft: `4px solid ${p.statut === "publie" ? "#10B981" : p.statut === "refuse" ? "#EF4444" : "#F7B500"}` }}>
-                      <div style={{ padding: "20px 24px" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
-                          <div style={{ flex: 1 }}>
-                            <div style={{ fontWeight: 700, fontSize: 15, color: "#0A2540", marginBottom: 6 }}>{p.titre}</div>
-                            <div style={{ display: "flex", flexWrap: "wrap", gap: 7, marginBottom: 8 }}>
-                              {p.auteur && <span className="chip"><FaMicrophone size={9} /> {p.auteur}</span>}
-                              {p.domaine && <span className="chip"><FaTag size={9} /> {p.domaine}</span>}
-                            </div>
-                            {p.description && <div style={{ fontSize: 13, color: "#475569", maxWidth: 560, lineHeight: 1.65 }}>{p.description?.slice(0, 120)}...</div>}
-                            <div style={{ fontSize: 11, color: "#8A9AB5", marginTop: 8 }}>Soumis le {new Date(p.createdAt).toLocaleDateString("fr-FR")}</div>
-                          </div>
-                          <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-end" }}>
-                            <span className={`status-badge ${p.statut === "publie" ? "sb-green" : p.statut === "refuse" ? "sb-red" : "sb-yellow"}`}>
-                              {p.statut === "publie" ? <><FaCheck size={10} /> Publié</> : p.statut === "refuse" ? <><FaTimes size={10} /> Refusé</> : <><FaClock size={10} /> En attente</>}
-                            </span>
-                            <div style={{ display: "flex", gap: 7 }}>
-                              <button style={{ background: "#EFF6FF", color: "#1D4ED8", border: "1.5px solid #BFDBFE", borderRadius: 8, padding: "7px 12px", fontSize: 12, cursor: "pointer", fontFamily: "inherit", fontWeight: 700, display: "flex", alignItems: "center", gap: 5 }} onClick={() => { setEditingPodcast(p); setShowEditPodcastModal(true); }}><FaEdit size={10} /> Modifier</button>
-                              <button style={{ background: "#FEF2F2", color: "#DC2626", border: "1.5px solid #FECACA", borderRadius: 8, padding: "7px 12px", fontSize: 12, cursor: "pointer", fontFamily: "inherit", fontWeight: 700, display: "flex", alignItems: "center", gap: 5 }} onClick={() => handleDeletePodcast(p.id)}><FaTrash size={10} /> Supprimer</button>
-                              {p.url_audio && <button style={{ background: "#F3F0FF", color: "#7C3AED", border: "1.5px solid #DDD6FE", borderRadius: 8, padding: "7px 12px", fontSize: 12, cursor: "pointer", fontFamily: "inherit", fontWeight: 700, display: "flex", alignItems: "center", gap: 5 }} onClick={() => setSelectedPodcast(p)}><FaHeadphones size={10} /> Écouter</button>}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  ))
-                )}
+                  {p.description && (
+                    <p style={{ fontSize: 13, color: "#475569", lineHeight: 1.6, marginBottom: 10 }}>
+                      {p.description.length > 150 ? p.description.substring(0, 150) + "..." : p.description}
+                    </p>
+                  )}
+                  <div style={{ fontSize: 11, color: "#94A3B8", marginTop: 6 }}>
+                    Soumis le {new Date(p.createdAt).toLocaleDateString("fr-FR")}
+                  </div>
+                </div>
+                
+                {/* Actions droite */}
+                <div style={{ display: "flex", flexDirection: "column", gap: 10, alignItems: "flex-end" }}>
+                  <span className={`status-badge ${p.statut === "publie" ? "sb-green" : p.statut === "refuse" ? "sb-red" : "sb-yellow"}`}>
+                    {p.statut === "publie" ? <><FaCheck size={10} /> Publié</> : p.statut === "refuse" ? <><FaTimes size={10} /> Refusé</> : <><FaClock size={10} /> En attente</>}
+                  </span>
+                  
+                  <div style={{ display: "flex", gap: 8 }}>
+                    {/* Bouton Modifier - CACHÉ si le podcast est publié */}
+                    {p.statut !== "publie" && (
+                      <button
+                        onClick={() => {
+                          setEditingPodcast(p);
+                          setShowEditPodcastModal(true);
+                        }}
+                        style={{ background: "#F1F5F9", border: "1px solid #E2E8F0", borderRadius: 8, padding: "8px 14px", fontSize: 12, fontWeight: 600, cursor: "pointer", display: "flex", alignItems: "center", gap: 5 }}
+                      >
+                        <FaEdit size={11} /> Modifier
+                      </button>
+                    )}
+                    
+                    {/* Bouton Supprimer - CACHÉ si le podcast est publié */}
+                    {p.statut !== "publie" && (
+                      <button
+                        onClick={() => {
+                          if (confirm("Êtes-vous sûr de vouloir supprimer ce podcast ?")) {
+                            handleDeletePodcast(p.id);
+                          }
+                        }}
+                        style={{ background: "#FEF2F2", border: "1px solid #FECACA", borderRadius: 8, padding: "8px 14px", fontSize: 12, fontWeight: 600, cursor: "pointer", display: "flex", alignItems: "center", gap: 5, color: "#DC2626" }}
+                      >
+                        <FaTrash size={11} /> Supprimer
+                      </button>
+                    )}
+                    
+                    {/* Bouton Écouter - TOUJOURS visible */}
+                    {p.url_audio && (
+                      <button
+                        onClick={() => setSelectedPodcast(p)}
+                        style={{ background: "#F0FDF4", border: "1px solid #A7F3D0", borderRadius: 8, padding: "8px 14px", fontSize: 12, fontWeight: 600, cursor: "pointer", display: "flex", alignItems: "center", gap: 5, color: "#059669" }}
+                      >
+                        <FaHeadphones size={11} /> Écouter
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
-            )}
-
+            </div>
+          </div>
+        ))}
+      </div>
+    )}
+  </div>
+)}
             {/* DEMANDES / MISSIONS */}
             {tab === "demandes" && (
               <div className="fade-up">

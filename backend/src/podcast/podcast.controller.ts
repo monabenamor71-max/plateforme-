@@ -146,16 +146,16 @@ export class PodcastController {
     }
   }
 
-  @Get('expert/mes-podcasts')
-  @UseGuards(JwtAuthGuard)
-  async getMesPodcasts(@Request() req: RequestWithUser) {
-    this.logger.log(`Récupération podcasts pour expert ${req.user.id}`);
-    const expert = await this.expertRepo.findOne({ where: { user_id: req.user.id } });
-    if (!expert) {
-      throw new BadRequestException('Expert non trouvé');
-    }
-    return this.podcastService.findByExpert(expert.id);
+@Get('expert/mes-podcasts')
+@UseGuards(JwtAuthGuard)
+async getMesPodcasts(@Request() req: RequestWithUser) {
+  this.logger.log(`Récupération podcasts pour expert ${req.user.id}`);
+  const expert = await this.expertRepo.findOne({ where: { user_id: req.user.id } });
+  if (!expert) {
+    throw new BadRequestException('Expert non trouvé');
   }
+  return this.podcastService.findByExpert(expert.id);  // ← Utilise expert.id
+}
 
   @Put('expert/modifier/:id')
   @UseGuards(JwtAuthGuard)

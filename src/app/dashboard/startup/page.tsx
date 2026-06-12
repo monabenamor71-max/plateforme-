@@ -2079,7 +2079,7 @@ export default function DashboardStartup() {
                   </FL>
                   <FL label="Sujet" required><input className="inp" type="text" placeholder="Ex: Stratégie commerciale..." value={rdvForm.sujet} onChange={e => setRdvForm({ ...rdvForm, sujet: e.target.value })} /></FL>
                   <FL label="Date & heure" required><input className="inp" type="datetime-local" value={rdvForm.date_rdv} onChange={e => setRdvForm({ ...rdvForm, date_rdv: e.target.value })} min={new Date().toISOString().slice(0, 16)} /></FL>
-                  <button style={{ width: "100%", background: "#F59E0B", color: "#0A2540", border: "none", borderRadius: 10, padding: "12px", fontWeight: 800, fontSize: 13.5, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 7 }} onClick={prendreRdv}><FaCalendar size={12} /> Confirmer le RDV</button>
+                  <button style={{ width: "100%", background: "#F59E0B", color: "#0A2540", border: "none", borderRadius: 10, padding: "12px", fontWeight: 800, fontSize: 13.5, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 7 }} onClick={prendreRdv}><FaCalendar size={12} /> Envoyer</button>
                 </div>
               </div>
 

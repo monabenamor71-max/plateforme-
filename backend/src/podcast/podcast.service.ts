@@ -180,7 +180,6 @@ export class PodcastService {
       
       this.logger.log(`Podcast créé avec succès par expert ${expertId} : ${saved.id}`);
       
-      // Envoi d'email (non bloquant)
       try {
         if (this.mailService && expertUser?.email) {
           await this.mailService.sendPodcastProposeeNotification(
@@ -215,6 +214,7 @@ export class PodcastService {
     return podcasts;
   }
 
+  // ✅ CORRIGÉ : Modification possible quel que soit le statut
   async updateByExpert(
     podcastId: number,
     expertId: number,
@@ -226,15 +226,17 @@ export class PodcastService {
     if (podcast.expert_id !== expertId) {
       throw new ForbiddenException('Vous ne pouvez pas modifier ce podcast');
     }
-    const { statut, ...allowedDto } = dto;
-    return this.update(podcastId, allowedDto, videoFile, imageFile);
+    // Modification autorisée pour tous les statuts (en_attente, publie, refuse)
+    return this.update(podcastId, dto, videoFile, imageFile);
   }
 
+  // ✅ CORRIGÉ : Suppression possible quel que soit le statut
   async deleteByExpert(podcastId: number, expertId: number): Promise<void> {
     const podcast = await this.ensurePodcastExists(podcastId);
     if (podcast.expert_id !== expertId) {
       throw new ForbiddenException('Vous ne pouvez pas supprimer ce podcast');
     }
+    // Suppression autorisée pour tous les statuts
     return this.delete(podcastId);
   }
 
