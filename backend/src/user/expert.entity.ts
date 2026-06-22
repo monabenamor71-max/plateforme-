@@ -22,7 +22,6 @@ export class Expert {
   @Column({ type: 'varchar', length: 255, nullable: true })
   cv?: string;
 
-  // ✅ Texte du CV pour analyse
   @Column({ type: 'text', nullable: true })
   cv_text?: string;
 
@@ -50,7 +49,7 @@ export class Expert {
   @Column({ type: 'text', nullable: true })
   modifications_en_attente?: string;
 
-  // ✅ Résultats de l'analyse IA
+  // ✅ Résultats de l'analyse IA (score, compétences, décision, explication)
   @Column({ type: 'int', nullable: true })
   cv_analysis_score?: number;
 
@@ -62,6 +61,10 @@ export class Expert {
 
   @Column({ type: 'text', nullable: true })
   cv_analysis_explanation?: string;
+
+  // ✅ Nouveau champ score (alias)
+  @Column({ type: 'int', nullable: true })
+  score?: number;
 
   @CreateDateColumn()
   createdAt!: Date;

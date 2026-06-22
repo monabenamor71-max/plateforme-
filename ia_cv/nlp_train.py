@@ -101,7 +101,7 @@ def main():
     X = df_small["resume_propre"]
     y = df_small["categorie"]
 
-    # Division train/test
+    
     X_train, X_test, y_train, y_test = train_test_split(
         X, y, test_size=TEST_SIZE, random_state=RANDOM_STATE, stratify=y
     )

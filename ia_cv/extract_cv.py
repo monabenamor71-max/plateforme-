@@ -2,7 +2,7 @@
 
 import re
 import pdfplumber
-import fitz  # PyMuPDF
+import fitz  
 import base64
 from datetime import datetime
 from io import BytesIO

@@ -296,4 +296,22 @@ async analyzeCv(expertId: number) {
     this.logger.log(`Photo mise à jour pour expert ${userId}`);
     return { message: 'Photo mise à jour' };
   }
+async updateCvScore(expertId: number, score: number) {
+  const expert = await this.expertRepo.findOne({ where: { id: expertId } });
+  if (!expert) throw new NotFoundException(`Expert ${expertId} non trouvé`);
+  
+  const result = await this.expertRepo.update(expertId, { 
+    cv_analysis_score: score,
+    cv_analysis_explanation: `Score IA : ${score}/100 - ${score >= 70 ? 'ACCEPTER' : 'REFUSER'}`,
+    cv_analysis_decision: score >= 70 ? 'ACCEPTER' : 'REFUSER'
+  });
+  
+  if (result.affected === 0) {
+    throw new BadRequestException('Impossible de mettre à jour le score');
+  }
+  
+  this.logger.log(`Score mis à jour pour l'expert ${expertId}: ${score}`);
+  return { message: 'Score mis à jour', score };
+}
+
 }

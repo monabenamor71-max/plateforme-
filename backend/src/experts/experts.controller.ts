@@ -97,4 +97,13 @@ async analyzeCv(@Param('id', ParseIntPipe) id: number) {
   refuserModification(@Param('id', ParseIntPipe) id: number) {
     return this.expertsService.refuserModification(id);
   }
+ @Patch(':id/cv-score')
+@UseGuards(JwtAuthGuard)
+async updateCvScore(
+  @Param('id', ParseIntPipe) id: number,
+  @Body() body: { cv_analysis_score: number }
+) {
+  return this.expertsService.updateCvScore(id, body.cv_analysis_score);
+}
+  
 }

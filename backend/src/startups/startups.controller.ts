@@ -1,3 +1,5 @@
+// src/startups/startups.controller.ts
+
 import {
   Controller,
   Get,
@@ -18,6 +20,9 @@ import { StartupsService } from './startups.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { UpdateStartupDto } from './dto/update-startup.dto';
 import type { Request as ExpressRequest } from 'express';
+
+// ❌ SUPPRIMEZ CETTE LIGNE
+// import { Message } from './message.entity';
 
 interface RequestWithUser extends ExpressRequest {
   user: { id: number };

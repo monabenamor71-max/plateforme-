@@ -1,0 +1,48 @@
+============================================================
+RÉSULTATS TF-IDF
+============================================================
+
+Mots clés : ['autocad', 'autocad solidworks', 'conception', 'conception projet', 'electronique', 'electronique autocad', 'formation', 'genie', 'maintenance', 'maintenance genie']
+
+Matrice TF-IDF :
+[[0.         0.         0.         0.         0.         0.
+  1.         0.         0.         0.        ]
+ [0.33333333 0.33333333 0.33333333 0.33333333 0.33333333 0.33333333
+  0.         0.33333333 0.33333333 0.33333333]
+ [0.33333333 0.33333333 0.33333333 0.33333333 0.33333333 0.33333333
+  0.         0.33333333 0.33333333 0.33333333]
+ [0.         0.         0.         0.         0.         0.
+  0.         0.         0.         0.        ]
+ [0.         0.         0.         0.         0.         0.
+  1.         0.         0.         0.        ]]
+
+CV 1 (education) :
+   formation : 1.0000
+
+CV 2 (engineering) :
+   autocad : 0.3333
+   autocad solidworks : 0.3333
+   conception : 0.3333
+   conception projet : 0.3333
+   electronique : 0.3333
+   electronique autocad : 0.3333
+   genie : 0.3333
+   maintenance : 0.3333
+   maintenance genie : 0.3333
+
+CV 3 (engineering) :
+   autocad : 0.3333
+   autocad solidworks : 0.3333
+   conception : 0.3333
+   conception projet : 0.3333
+   electronique : 0.3333
+   electronique autocad : 0.3333
+   genie : 0.3333
+   maintenance : 0.3333
+   maintenance genie : 0.3333
+
+CV 4 (sales) :
+
+CV 5 (hr) :
+   formation : 1.0000
+

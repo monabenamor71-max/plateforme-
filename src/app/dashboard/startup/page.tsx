@@ -1050,7 +1050,134 @@ export default function DashboardStartup() {
       }
     } catch { }
   }, [hdr, realUser?.id, selectedExpert]);
+// ============================================
+// GESTION DES MESSAGES ET CONVERSATIONS
+// ============================================
 
+// Supprimer un message individuel
+const supprimerMessage = async (messageId: number) => {
+  if (!confirm("🗑️ Supprimer ce message ?")) return;
+  
+  try {
+    const r = await fetch(`${BASE}/messages/${messageId}`, {
+      method: "DELETE",
+      headers: hdr()
+    });
+    
+    if (r.ok) {
+      notify("✅ Message supprimé");
+      await loadAllMessages();
+      
+      if (selectedExpert) {
+        const userId = selectedExpert.user_id || selectedExpert.user?.id;
+        if (userId) {
+          const conv = allMessages
+            .filter(m => 
+              (m.sender_id === userId && m.receiver_id === realUser?.id) ||
+              (m.sender_id === realUser?.id && m.receiver_id === userId)
+            )
+            .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+          setConversation(conv);
+        }
+      }
+    } else {
+      notify("❌ Erreur lors de la suppression", false);
+    }
+  } catch (error) {
+    console.error("Erreur suppression message:", error);
+    notify("❌ Erreur réseau", false);
+  }
+};
+
+// Modifier un message
+const modifierMessage = async (messageId: number, ancienMessage: string) => {
+  const nouveauMessage = prompt("✏️ Modifier votre message:", ancienMessage);
+  
+  if (nouveauMessage === null) return;
+  if (nouveauMessage.trim() === "") {
+    notify("❌ Le message ne peut pas être vide", false);
+    return;
+  }
+  
+  try {
+    const r = await fetch(`${BASE}/messages/${messageId}`, {
+      method: "PUT",
+      headers: hdrJ(),
+      body: JSON.stringify({ contenu: nouveauMessage.trim() })
+    });
+    
+    if (r.ok) {
+      notify("✅ Message modifié");
+      await loadAllMessages();
+      
+      if (selectedExpert) {
+        const userId = selectedExpert.user_id || selectedExpert.user?.id;
+        if (userId) {
+          const conv = allMessages
+            .filter(m => 
+              (m.sender_id === userId && m.receiver_id === realUser?.id) ||
+              (m.sender_id === realUser?.id && m.receiver_id === userId)
+            )
+            .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+          setConversation(conv);
+        }
+      }
+    } else {
+      notify("❌ Erreur lors de la modification", false);
+    }
+  } catch (error) {
+    console.error("Erreur modification message:", error);
+    notify("❌ Erreur réseau", false);
+  }
+};
+
+// Supprimer une conversation entière
+const supprimerConversation = async (expert: any) => {
+  if (!confirm(`🗑️ Supprimer toute la conversation avec ${expert.user?.prenom} ${expert.user?.nom} ?`)) return;
+  
+  const userId = expert.user_id || expert.user?.id;
+  if (!userId) {
+    notify("❌ Impossible d'identifier l'expert", false);
+    return;
+  }
+  
+  const convMsgs = allMessages.filter(m => 
+    (m.sender_id === userId && m.receiver_id === realUser?.id) ||
+    (m.sender_id === realUser?.id && m.receiver_id === userId)
+  );
+  
+  if (convMsgs.length === 0) {
+    notify("Aucun message à supprimer", false);
+    return;
+  }
+  
+  try {
+    const responses = await Promise.all(
+      convMsgs.map(msg => 
+        fetch(`${BASE}/messages/${msg.id}`, { 
+          method: "DELETE", 
+          headers: hdr() 
+        })
+      )
+    );
+    
+    if (responses.every(r => r.ok)) {
+      notify("✅ Conversation supprimée");
+      
+      if (selectedExpert?.id === expert.id) {
+        setSelectedExpert(null);
+        setConversation([]);
+      }
+      
+      await loadAllMessages();
+    } else {
+      notify("❌ Erreur lors de la suppression de la conversation", false);
+    }
+  } catch (error) {
+    console.error("Erreur suppression conversation:", error);
+    notify("❌ Erreur réseau", false);
+  }
+};
   const loadConversation = useCallback(async (expertUserId: number) => {
     const ex = experts.find(e => (e.user_id || e.user?.id) === expertUserId);
     if (ex) { setSelectedExpert(ex); await loadAllMessages(); }
@@ -1464,7 +1591,7 @@ export default function DashboardStartup() {
     { id: "services", label: "Services" },
     { id: "experts", label: "Experts" },
     { id: "rdv", label: "Rendez-vous" },
-    { id: "messages", label: "Messages" },
+   { id: "messages", label: "Conversations" },
     { id: "temoignages", label: "Témoignages" },
     { id: "mes-demandes", label: "Mes Demandes" },
     { id: "mes-devis", label: "Mes Devis" },
@@ -2135,58 +2262,627 @@ export default function DashboardStartup() {
           </div>
         )}
 
-        {/* ==================== MESSAGES ==================== */}
-        {tab === "messages" && (
-          <div className="fade-up" style={{ display: "grid", gridTemplateColumns: "240px 1fr", gap: 14, height: "calc(100vh - 210px)" }}>
-            <div style={{ background: "#fff", borderRadius: 14, border: "1px solid #E8EEF6", display: "flex", flexDirection: "column", overflow: "hidden" }}>
-              <div style={{ padding: "13px 15px", borderBottom: "1px solid #F1F5F9", fontWeight: 700, fontSize: 13.5, color: "#0A2540", background: "#FAFBFE" }}>Experts ({experts.length})</div>
-              <div style={{ overflowY: "auto", flex: 1 }}>
-                {experts.map(e => {
-                  const eid = e.user_id || e.user?.id;
-                  const unread = allMessages.filter(m => m.sender_id === eid && m.receiver_id === realUser?.id && !m.lu).length;
-                  return (
-                    <div key={e.id} onClick={() => { setSelectedExpert(e); loadConversation(eid); }} style={{ display: "flex", alignItems: "center", gap: 9, padding: "10px 13px", cursor: "pointer", background: selectedExpert?.id === e.id ? "#FFFBEB" : "transparent", borderLeft: `3px solid ${selectedExpert?.id === e.id ? "#F59E0B" : "transparent"}` }}>
-                      <div style={{ width: 32, height: 32, borderRadius: "50%", overflow: "hidden", background: "#0A2540", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, border: "2px solid #F59E0B" }}>{e.photo ? <img src={`${BASE}/uploads/photos/${e.photo}`} style={{ width: "100%", height: "100%", objectFit: "cover" }} alt="" /> : <span style={{ color: "#F59E0B", fontWeight: 800, fontSize: 11 }}>{e.user?.prenom?.[0]}{e.user?.nom?.[0]}</span>}</div>
-                      <div style={{ overflow: "hidden", flex: 1 }}><div style={{ fontWeight: 600, fontSize: 12.5, color: "#0A2540", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{e.user?.prenom} {e.user?.nom}</div><div style={{ fontSize: 10.5, color: "#8A9AB5" }}>{e.domaine || "Expert"}</div></div>
-                      {unread > 0 && <span style={{ background: "#EF4444", color: "#fff", borderRadius: 99, padding: "1px 5px", fontSize: 9.5, fontWeight: 900 }}>{unread}</span>}
-                    </div>
-                  );
-                })}
+ {/* ==================== CONVERSATIONS ==================== */}
+{tab === "messages" && (
+  <div className="fade-up" style={{ display: "grid", gridTemplateColumns: "340px 1fr", gap: 16, height: "calc(100vh - 210px)" }}>
+    
+    {/* ===== GAUCHE : LISTE DES CONVERSATIONS ===== */}
+    <div style={{ 
+      background: "#fff", 
+      borderRadius: 16, 
+      border: "1px solid #E8EEF6", 
+      display: "flex", 
+      flexDirection: "column", 
+      overflow: "hidden"
+    }}>
+      <div style={{ 
+        padding: "14px 18px", 
+        borderBottom: "1px solid #F1F5F9", 
+        fontWeight: 700, 
+        fontSize: 14, 
+        color: "#0A2540", 
+        background: "#F8FAFC", 
+        display: "flex", 
+        justifyContent: "space-between", 
+        alignItems: "center" 
+      }}>
+        <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <FaComments size={16} style={{ color: "#F59E0B" }} />
+          Conversations
+          <span style={{ 
+            background: "#E8EEF6", 
+            color: "#475569", 
+            borderRadius: 99, 
+            padding: "1px 8px", 
+            fontSize: 11, 
+            fontWeight: 600 
+          }}>
+            {experts.filter(e => e.statut === "valide").length}
+          </span>
+        </span>
+        <button 
+          onClick={loadAllMessages} 
+          style={{ 
+            background: "transparent", 
+            border: "none", 
+            cursor: "pointer", 
+            color: "#8A9AB5", 
+            padding: "4px 6px",
+            borderRadius: 6
+          }}
+          title="Actualiser"
+        >
+          <FaSync size={13} />
+        </button>
+      </div>
+      
+      <div style={{ overflowY: "auto", flex: 1, padding: "6px 0" }}>
+        {experts.filter(e => e.statut === "valide").map((e) => {
+          const expertUserId = e.user_id || e.user?.id;
+          
+          const convMessages = allMessages.filter(m => 
+            (m.sender_id === expertUserId && m.receiver_id === realUser?.id) ||
+            (m.sender_id === realUser?.id && m.receiver_id === expertUserId)
+          );
+          
+          const unread = convMessages.filter(m => 
+            m.sender_id === expertUserId && 
+            m.receiver_id === realUser?.id && 
+            !m.lu
+          ).length;
+          
+          const lastMsg = convMessages.sort((a, b) => 
+            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+          )[0];
+          
+          const isSelected = selectedExpert?.id === e.id;
+          
+          return (
+            <div 
+              key={e.id} 
+              style={{ 
+                display: "flex", 
+                alignItems: "center", 
+                gap: 10, 
+                padding: "10px 14px", 
+                cursor: "pointer", 
+                background: isSelected ? "#FFFBEB" : "transparent", 
+                borderLeft: `3px solid ${isSelected ? "#F59E0B" : "transparent"}`,
+                transition: "all 0.15s",
+                margin: "0 6px",
+                borderRadius: isSelected ? "0 8px 8px 0" : "0"
+              }}
+              onMouseEnter={(ev) => {
+                if (!isSelected) (ev.currentTarget as HTMLDivElement).style.background = "#F8FAFC";
+              }}
+              onMouseLeave={(ev) => {
+                if (!isSelected) (ev.currentTarget as HTMLDivElement).style.background = "transparent";
+              }}
+            >
+              {/* Avatar */}
+              <div style={{ 
+                width: 42, 
+                height: 42, 
+                borderRadius: "50%", 
+                overflow: "hidden", 
+                background: "linear-gradient(135deg,#0A2540,#1a3f6f)", 
+                display: "flex", 
+                alignItems: "center", 
+                justifyContent: "center", 
+                flexShrink: 0, 
+                border: `2px solid ${isSelected ? "#F59E0B" : "#E2E8F0"}`
+              }}>
+                {e.photo ? 
+                  <img src={`${BASE}/uploads/photos/${e.photo}`} style={{ width: "100%", height: "100%", objectFit: "cover" }} alt="" /> : 
+                  <span style={{ color: "#F59E0B", fontWeight: 800, fontSize: 15 }}>
+                    {e.user?.prenom?.[0]}{e.user?.nom?.[0]}
+                  </span>
+                }
               </div>
-            </div>
-            <div style={{ background: "#fff", borderRadius: 14, border: "1px solid #E8EEF6", display: "flex", flexDirection: "column", overflow: "hidden" }}>
-              {!selectedExpert ? (
-                <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "#8A9AB5" }}><div style={{ fontSize: 42, marginBottom: 12 }}>💬</div><div style={{ fontWeight: 700, fontSize: 14.5, color: "#0A2540", marginBottom: 4 }}>Sélectionnez un expert</div><div style={{ fontSize: 12.5 }}>pour démarrer une conversation</div></div>
-              ) : (
-                <>
-                  <div style={{ padding: "13px 16px", borderBottom: "1px solid #F1F5F9", display: "flex", alignItems: "center", gap: 11, background: "#FAFBFE" }}>
-                    <div style={{ width: 34, height: 34, borderRadius: "50%", overflow: "hidden", background: "#0A2540", display: "flex", alignItems: "center", justifyContent: "center", border: "2px solid #F59E0B" }}>{selectedExpert.photo ? <img src={`${BASE}/uploads/photos/${selectedExpert.photo}`} style={{ width: "100%", height: "100%", objectFit: "cover" }} alt="" /> : <span style={{ color: "#F59E0B", fontWeight: 800, fontSize: 12 }}>{selectedExpert.user?.prenom?.[0]}{selectedExpert.user?.nom?.[0]}</span>}</div>
-                    <div><div style={{ fontWeight: 700, color: "#0A2540", fontSize: 13.5 }}>{selectedExpert.user?.prenom} {selectedExpert.user?.nom}</div><div style={{ fontSize: 11.5, color: "#8A9AB5" }}>{selectedExpert.domaine || "Expert"}</div></div>
-                  </div>
-                  <div style={{ flex: 1, overflowY: "auto", padding: "13px 16px", display: "flex", flexDirection: "column", gap: 8 }}>
-                    {conversation.length === 0 && <div style={{ textAlign: "center", color: "#8A9AB5", padding: "32px 0", fontSize: 12.5 }}>Démarrez la conversation !</div>}
-                    {conversation.map(m => {
-                      const isMe = m.sender_id === realUser?.id;
-                      return (
-                        <div key={m.id} style={{ display: "flex", justifyContent: isMe ? "flex-end" : "flex-start" }}>
-                          <div style={{ background: isMe ? "linear-gradient(135deg,#0A2540,#1a4080)" : "#F0F4FA", color: isMe ? "#fff" : "#0A2540", borderRadius: isMe ? "16px 16px 3px 16px" : "16px 16px 16px 3px", padding: "9px 14px", maxWidth: 400, fontSize: 13, lineHeight: 1.65 }}>
-                            {m.contenu}<div style={{ fontSize: 10, opacity: .5, marginTop: 3, textAlign: "right" }}>{new Date(m.createdAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                    <div ref={msgEndRef} />
-                  </div>
-                  <div style={{ padding: "11px 14px", borderTop: "1px solid #F1F5F9", display: "flex", gap: 8, background: "#FAFBFE" }}>
-                    <input className="inp" placeholder="Votre message..." value={newMsg} onChange={e => setNewMsg(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && newMsg.trim()) { const rid = selectedExpert.user_id || selectedExpert.user?.id; fetch(`${BASE}/messages`, { method: "POST", headers: hdrJ(), body: JSON.stringify({ receiver_id: rid, contenu: newMsg }) }).then(r => { if (r.ok) { setNewMsg(""); loadAllMessages(); } }); } }} style={{ flex: 1 }} />
-                    <button style={{ background: "#F59E0B", color: "#0A2540", border: "none", borderRadius: 9, padding: "9px 14px", cursor: "pointer", fontWeight: 700 }} onClick={() => { if (!newMsg.trim()) return; const rid = selectedExpert.user_id || selectedExpert.user?.id; fetch(`${BASE}/messages`, { method: "POST", headers: hdrJ(), body: JSON.stringify({ receiver_id: rid, contenu: newMsg }) }).then(r => { if (r.ok) { setNewMsg(""); loadAllMessages(); } }); }}><FaPaperPlane size={13} /></button>
-                  </div>
-                </>
+              
+              {/* Infos conversation */}
+              <div 
+                style={{ flex: 1, minWidth: 0 }}
+                onClick={() => {
+                  setSelectedExpert(e);
+                  const userId = e.user_id || e.user?.id;
+                  if (userId) {
+                    const conv = allMessages
+                      .filter(m => 
+                        (m.sender_id === userId && m.receiver_id === realUser?.id) ||
+                        (m.sender_id === realUser?.id && m.receiver_id === userId)
+                      )
+                      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+                    setConversation(conv);
+                  }
+                }}
+              >
+                <div style={{ 
+                  fontWeight: 600, 
+                  fontSize: 13.5, 
+                  color: "#0A2540", 
+                  whiteSpace: "nowrap", 
+                  overflow: "hidden", 
+                  textOverflow: "ellipsis"
+                }}>
+                  {e.user?.prenom} {e.user?.nom}
+                </div>
+                <div style={{ 
+                  fontSize: 11.5, 
+                  color: "#94A3B8", 
+                  whiteSpace: "nowrap", 
+                  overflow: "hidden", 
+                  textOverflow: "ellipsis",
+                  marginTop: 2
+                }}>
+                  {lastMsg ? (
+                    <span>
+                      {lastMsg.sender_id === realUser?.id ? (
+                        <span style={{ color: "#64748B", fontWeight: 500 }}>Vous: </span>
+                      ) : ""}
+                      {lastMsg.contenu.length > 35 ? lastMsg.contenu.substring(0, 35) + "..." : lastMsg.contenu}
+                    </span>
+                  ) : (
+                    <span style={{ color: "#CBD5E1", fontStyle: "italic" }}>Aucun message</span>
+                  )}
+                </div>
+              </div>
+              
+              {/* Badge non lu */}
+              {unread > 0 && (
+                <span style={{ 
+                  background: "#EF4444", 
+                  color: "#fff", 
+                  borderRadius: 99, 
+                  padding: "1px 8px", 
+                  fontSize: 10, 
+                  fontWeight: 800,
+                  flexShrink: 0
+                }}>
+                  {unread}
+                </span>
               )}
+              
+              {/* BOUTON SUPPRIMER CONVERSATION */}
+              <button
+                onClick={(ev) => {
+                  ev.stopPropagation();
+                  supprimerConversation(e);
+                }}
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  color: "#CBD5E1",
+                  cursor: "pointer",
+                  padding: "6px",
+                  borderRadius: 6,
+                  fontSize: 12,
+                  flexShrink: 0,
+                  transition: "all 0.2s"
+                }}
+                onMouseEnter={(ev) => {
+                  (ev.currentTarget as HTMLButtonElement).style.color = "#EF4444";
+                  (ev.currentTarget as HTMLButtonElement).style.background = "#FEF2F2";
+                }}
+                onMouseLeave={(ev) => {
+                  (ev.currentTarget as HTMLButtonElement).style.color = "#CBD5E1";
+                  (ev.currentTarget as HTMLButtonElement).style.background = "transparent";
+                }}
+                title="Supprimer la conversation"
+              >
+                <FaTrash size={13} />
+              </button>
             </div>
+          );
+        })}
+        
+        {experts.filter(e => e.statut === "valide").length === 0 && (
+          <div style={{ padding: "60px 20px", textAlign: "center", color: "#94A3B8", fontSize: 13 }}>
+            <FaComments size={32} style={{ opacity: 0.3, marginBottom: 10 }} />
+            <div>Aucune conversation</div>
           </div>
         )}
+      </div>
+    </div>
 
+    {/* ===== DROITE : CONVERSATION AVEC ICÔNES ===== */}
+    <div style={{ 
+      background: "#fff", 
+      borderRadius: 16, 
+      border: "1px solid #E8EEF6", 
+      display: "flex", 
+      flexDirection: "column", 
+      overflow: "hidden"
+    }}>
+      {!selectedExpert ? (
+        <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "#8A9AB5" }}>
+          <div style={{ fontSize: 56, marginBottom: 16, opacity: 0.5 }}>💬</div>
+          <div style={{ fontWeight: 700, fontSize: 18, color: "#0A2540", marginBottom: 6 }}>Sélectionnez une conversation</div>
+          <div style={{ fontSize: 13.5, color: "#94A3B8" }}>Choisissez un expert dans la liste de gauche</div>
+        </div>
+      ) : (
+        <>
+          {/* En-tête */}
+          <div style={{ 
+            padding: "14px 20px", 
+            borderBottom: "1px solid #F1F5F9", 
+            display: "flex", 
+            alignItems: "center", 
+            justifyContent: "space-between",
+            background: "#F8FAFC" 
+          }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <div style={{ 
+                width: 44, 
+                height: 44, 
+                borderRadius: "50%", 
+                overflow: "hidden", 
+                background: "linear-gradient(135deg,#0A2540,#1a3f6f)", 
+                display: "flex", 
+                alignItems: "center", 
+                justifyContent: "center", 
+                border: "2px solid #F59E0B" 
+              }}>
+                {selectedExpert.photo ? 
+                  <img src={`${BASE}/uploads/photos/${selectedExpert.photo}`} style={{ width: "100%", height: "100%", objectFit: "cover" }} alt="" /> : 
+                  <span style={{ color: "#F59E0B", fontWeight: 800, fontSize: 16 }}>
+                    {selectedExpert.user?.prenom?.[0]}{selectedExpert.user?.nom?.[0]}
+                  </span>
+                }
+              </div>
+              <div>
+                <div style={{ fontWeight: 700, color: "#0A2540", fontSize: 15 }}>
+                  {selectedExpert.user?.prenom} {selectedExpert.user?.nom}
+                </div>
+                <div style={{ fontSize: 12, color: "#8A9AB5" }}>
+                  {selectedExpert.domaine || "Expert"}
+                  <span style={{ margin: "0 6px", color: "#E2E8F0" }}>•</span>
+                  {conversation.length} message{conversation.length > 1 ? "s" : ""}
+                </div>
+              </div>
+            </div>
+            <button 
+              onClick={() => {
+                const userId = selectedExpert.user_id || selectedExpert.user?.id;
+                if (userId) {
+                  const conv = allMessages
+                    .filter(m => 
+                      (m.sender_id === userId && m.receiver_id === realUser?.id) ||
+                      (m.sender_id === realUser?.id && m.receiver_id === userId)
+                    )
+                    .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+                  setConversation(conv);
+                }
+              }}
+              style={{ 
+                background: "transparent", 
+                border: "1px solid #E2E8F0", 
+                borderRadius: 8, 
+                padding: "6px 14px", 
+                cursor: "pointer", 
+                fontSize: 12, 
+                color: "#64748B",
+                display: "flex",
+                alignItems: "center",
+                gap: 5
+              }}
+            >
+              <FaSync size={11} /> Actualiser
+            </button>
+          </div>
+
+          {/* Messages AVEC ICÔNES MODIFIER ET SUPPRIMER */}
+          <div style={{ 
+            flex: 1, 
+            overflowY: "auto", 
+            padding: "20px 24px", 
+            display: "flex", 
+            flexDirection: "column", 
+            gap: 6,
+            background: "#FAFCFE"
+          }}>
+            {conversation.length === 0 && (
+              <div style={{ textAlign: "center", color: "#94A3B8", padding: "60px 0", fontSize: 13.5 }}>
+                <FaPaperPlane size={32} style={{ opacity: 0.3, marginBottom: 10 }} />
+                <div>Aucun message</div>
+                <div style={{ fontSize: 12, color: "#CBD5E1" }}>Envoyez un message pour démarrer</div>
+              </div>
+            )}
+            
+            {conversation.map((m, index) => {
+              const isMe = m.sender_id === realUser?.id;
+              const showDate = index === 0 || new Date(m.createdAt).toDateString() !== new Date(conversation[index - 1]?.createdAt).toDateString();
+              
+              return (
+                <div key={m.id}>
+                  {showDate && (
+                    <div style={{ 
+                      textAlign: "center", 
+                      fontSize: 10.5, 
+                      color: "#94A3B8", 
+                      margin: "12px 0 10px", 
+                      fontWeight: 600,
+                      background: "#F1F5F9",
+                      padding: "4px 12px",
+                      borderRadius: 99,
+                      display: "inline-block",
+                      alignSelf: "center",
+                      width: "auto"
+                    }}>
+                      {new Date(m.createdAt).toLocaleDateString("fr-FR", { 
+                        weekday: "long", 
+                        day: "numeric", 
+                        month: "long", 
+                        year: "numeric" 
+                      })}
+                    </div>
+                  )}
+                  
+                  {/* LE GROUPE DE MESSAGE AVEC SURVOL */}
+                  <div 
+                    style={{ 
+                      display: "flex", 
+                      justifyContent: isMe ? "flex-end" : "flex-start",
+                      alignItems: "flex-start",
+                      gap: 8,
+                      marginBottom: 4
+                    }}
+                    className="message-group"
+                    onMouseEnter={(e) => {
+                      // Afficher les icônes au survol
+                      const actions = e.currentTarget.querySelector('.msg-actions');
+                      if (actions) {
+                        (actions as HTMLElement).style.opacity = '1';
+                        (actions as HTMLElement).style.pointerEvents = 'auto';
+                      }
+                    }}
+                    onMouseLeave={(e) => {
+                      // Cacher les icônes
+                      const actions = e.currentTarget.querySelector('.msg-actions');
+                      if (actions) {
+                        (actions as HTMLElement).style.opacity = '0';
+                        (actions as HTMLElement).style.pointerEvents = 'none';
+                      }
+                    }}
+                  >
+                    {!isMe && (
+                      <div style={{ 
+                        width: 32, 
+                        height: 32, 
+                        borderRadius: "50%", 
+                        background: "linear-gradient(135deg,#0A2540,#1a3f6f)", 
+                        display: "flex", 
+                        alignItems: "center", 
+                        justifyContent: "center", 
+                        flexShrink: 0, 
+                        fontSize: 11, 
+                        color: "#F59E0B", 
+                        fontWeight: 700,
+                        marginTop: 16
+                      }}>
+                        {selectedExpert.user?.prenom?.[0]}{selectedExpert.user?.nom?.[0]}
+                      </div>
+                    )}
+                    
+                    <div style={{ 
+                      background: isMe ? "linear-gradient(135deg,#0A2540,#1a3f6f)" : "#fff", 
+                      color: isMe ? "#fff" : "#0A2540", 
+                      borderRadius: isMe ? "18px 18px 4px 18px" : "18px 18px 18px 4px", 
+                      padding: "12px 18px", 
+                      maxWidth: "75%", 
+                      fontSize: 13.5, 
+                      lineHeight: 1.7,
+                      wordBreak: "break-word",
+                      boxShadow: isMe ? "0 2px 12px rgba(10,37,64,0.15)" : "0 1px 4px rgba(0,0,0,0.06)",
+                      border: isMe ? "none" : "1px solid #E8EEF6",
+                      position: "relative"
+                    }}>
+                      {m.contenu}
+                      
+                      <div style={{ 
+                        fontSize: 9.5, 
+                        opacity: isMe ? 0.5 : 0.4, 
+                        marginTop: 4, 
+                        textAlign: "right",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "flex-end",
+                        gap: 4
+                      }}>
+                        {new Date(m.createdAt).toLocaleTimeString("fr-FR", { 
+                          hour: "2-digit", 
+                          minute: "2-digit" 
+                        })}
+                        {isMe && m.lu && <span style={{ opacity: 0.7 }}>✓✓</span>}
+                        {isMe && !m.lu && <span style={{ opacity: 0.4 }}>✓</span>}
+                      </div>
+                      
+                      {/* ICÔNES MODIFIER ET SUPPRIMER */}
+                      {isMe && (
+                        <div 
+                          className="msg-actions"
+                          style={{
+                            position: "absolute",
+                            top: "-20px",
+                            right: "0",
+                            display: "flex",
+                            gap: 3,
+                            opacity: 0,
+                            transition: "opacity 0.25s ease",
+                            background: "#fff",
+                            borderRadius: 10,
+                            padding: "3px 5px",
+                            boxShadow: "0 4px 16px rgba(0,0,0,0.15)",
+                            border: "1px solid #E2E8F0",
+                            zIndex: 10,
+                            pointerEvents: "none"
+                          }}
+                        >
+                          {/* ICÔNE MODIFIER */}
+                          <button
+                            onClick={() => modifierMessage(m.id, m.contenu)}
+                            style={{
+                              background: "transparent",
+                              border: "none",
+                              color: "#3B82F6",
+                              cursor: "pointer",
+                              padding: "4px 7px",
+                              borderRadius: 6,
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              transition: "all 0.2s",
+                              fontSize: 14,
+                              pointerEvents: "auto"
+                            }}
+                            onMouseEnter={(e) => (e.currentTarget.style.background = "#EFF6FF")}
+                            onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                            title="Modifier le message"
+                          >
+                            <FaEdit size={14} />
+                          </button>
+                          
+                          {/* ICÔNE SUPPRIMER */}
+                          <button
+                            onClick={() => supprimerMessage(m.id)}
+                            style={{
+                              background: "transparent",
+                              border: "none",
+                              color: "#EF4444",
+                              cursor: "pointer",
+                              padding: "4px 7px",
+                              borderRadius: 6,
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              transition: "all 0.2s",
+                              fontSize: 14,
+                              pointerEvents: "auto"
+                            }}
+                            onMouseEnter={(e) => (e.currentTarget.style.background = "#FEF2F2")}
+                            onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                            title="Supprimer le message"
+                          >
+                            <FaTrash size={14} />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    
+                  
+                  </div>
+                </div>
+              );
+            })}
+            <div ref={msgEndRef} />
+          </div>
+
+          {/* Zone de saisie */}
+          <div style={{ 
+            padding: "14px 20px", 
+            borderTop: "1px solid #F1F5F9", 
+            display: "flex", 
+            gap: 12, 
+            background: "#fff" 
+          }}>
+            <input 
+              className="inp" 
+              placeholder="Écrivez votre message..." 
+              value={newMsg} 
+              onChange={e => setNewMsg(e.target.value)} 
+              onKeyDown={e => {
+                if (e.key === "Enter" && !e.shiftKey && newMsg.trim()) {
+                  e.preventDefault();
+                  const receiverId = selectedExpert.user_id || selectedExpert.user?.id;
+                  if (!receiverId) return;
+                  
+                  fetch(`${BASE}/messages`, { 
+                    method: "POST", 
+                    headers: hdrJ(), 
+                    body: JSON.stringify({ 
+                      receiver_id: receiverId, 
+                      contenu: newMsg.trim() 
+                    }) 
+                  })
+                  .then(r => {
+                    if (r.ok) {
+                      setNewMsg("");
+                      loadAllMessages();
+                      const userId = selectedExpert.user_id || selectedExpert.user?.id;
+                      if (userId) {
+                        setTimeout(() => {
+                          const conv = allMessages
+                            .filter(m => 
+                              (m.sender_id === userId && m.receiver_id === realUser?.id) ||
+                              (m.sender_id === realUser?.id && m.receiver_id === userId)
+                            )
+                            .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+                          setConversation(conv);
+                        }, 200);
+                      }
+                    }
+                  })
+                  .catch(err => console.error("Erreur envoi message:", err));
+                }
+              }} 
+              style={{ flex: 1, fontSize: 13.5 }}
+            />
+            <button 
+              style={{ 
+                background: "linear-gradient(135deg,#F59E0B,#D97706)", 
+                color: "#0A2540", 
+                border: "none", 
+                borderRadius: 10, 
+                padding: "0 24px", 
+                cursor: "pointer", 
+                fontWeight: 700,
+                fontSize: 14,
+                display: "flex",
+                alignItems: "center",
+                gap: 8
+              }}
+              onClick={() => {
+                if (!newMsg.trim()) return;
+                const receiverId = selectedExpert.user_id || selectedExpert.user?.id;
+                if (!receiverId) return;
+                
+                fetch(`${BASE}/messages`, { 
+                  method: "POST", 
+                  headers: hdrJ(), 
+                  body: JSON.stringify({ 
+                    receiver_id: receiverId, 
+                    contenu: newMsg.trim() 
+                  }) 
+                })
+                .then(r => {
+                  if (r.ok) {
+                    setNewMsg("");
+                    loadAllMessages();
+                    const userId = selectedExpert.user_id || selectedExpert.user?.id;
+                    if (userId) {
+                      setTimeout(() => {
+                        const conv = allMessages
+                          .filter(m => 
+                            (m.sender_id === userId && m.receiver_id === realUser?.id) ||
+                            (m.sender_id === realUser?.id && m.receiver_id === userId)
+                          )
+                          .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+                        setConversation(conv);
+                      }, 200);
+                    }
+                  }
+                })
+                .catch(err => console.error("Erreur envoi message:", err));
+              }}
+            >
+              <FaPaperPlane size={15} /> Envoyer
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  </div>
+)}
         {/* ==================== TEMOIGNAGES ==================== */}
         {tab === "temoignages" && (
           <div className="fade-up" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 18 }}>

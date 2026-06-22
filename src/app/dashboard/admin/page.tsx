@@ -896,6 +896,90 @@ function BIDashboardView({ experts, startups, temoignages, demandes, formations,
     </div>
   );
 }
+function ModalStartupDetail({ startup, onClose, onValider, onRefuser }: any) {
+  if (!startup) return null;
+
+  const statutColor: Record<string, { bg: string; text: string; label: string }> = {
+    en_attente: { bg: "#FEF3C7", text: "#92400E", label: "En attente" },
+    valide:     { bg: "#D1FAE5", text: "#065F46", label: "Valide" },
+    refuse:     { bg: "#FEE2E2", text: "#991B1B", label: "Refuse" },
+  };
+  const st = statutColor[startup.statut] || statutColor.en_attente;
+
+  const photoUrl = startup.photo ? `http://localhost:3001/uploads/photos/${startup.photo}` : null;
+
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <div className="modal" style={{ maxWidth: 720 }} onClick={(e: any) => e.stopPropagation()}>
+        <div style={{ background: `linear-gradient(135deg, #1B3A4B, #FF7043)`, padding: "22px 26px", borderRadius: "20px 20px 0 0", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+            <div style={{ width: 52, height: 52, borderRadius: 12, background: "rgba(255,112,67,.25)", border: `2px solid #FF7043`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16, color: "#FF7043", fontWeight: 700 }}>
+              {startup.nom_startup?.[0] || "S"}
+            </div>
+            <div>
+              <div style={{ color: "rgba(255,255,255,.6)", fontSize: 10, fontWeight: 700, textTransform: "uppercase" }}>Startup</div>
+              <div style={{ color: "#fff", fontWeight: 800, fontSize: 18 }}>{startup.nom_startup || "Startup"}</div>
+            </div>
+          </div>
+          <button onClick={onClose} style={{ background: "rgba(255,255,255,.15)", border: "none", borderRadius: 10, width: 36, height: 36, cursor: "pointer", color: "#fff", fontSize: 16 }}>×</button>
+        </div>
+
+        <div style={{ padding: "22px 26px", maxHeight: "75vh", overflowY: "auto" }}>
+          {photoUrl && (
+            <div style={{ marginBottom: 16, display: "flex", justifyContent: "center" }}>
+              <img src={photoUrl} style={{ width: 100, height: 100, borderRadius: "50%", objectFit: "cover", border: `3px solid #FF7043` }} alt="" />
+            </div>
+          )}
+
+          <div style={{ background: "#F8FAFC", borderRadius: 14, padding: "16px 18px", marginBottom: 16, border: `1px solid #DDE3EA` }}>
+            <div style={{ fontWeight: 700, fontSize: 13, color: "#1A2B3C", marginBottom: 12 }}>Informations</div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+              {[
+                { label: "Secteur", val: startup.secteur || "—" },
+                { label: "Taille", val: startup.taille || "—" },
+                { label: "Localisation", val: startup.localisation || startup.user?.localisation || "—" },
+                { label: "Téléphone", val: startup.telephone || startup.user?.telephone || "—" },
+                { label: "Responsable", val: `${startup.user?.prenom || ""} ${startup.user?.nom || ""}`.trim() || "—" },
+                { label: "Email", val: startup.user?.email || "—" },
+                { label: "Statut", val: startup.statut },
+                { label: "Date", val: new Date(startup.createdAt).toLocaleDateString("fr-FR") },
+              ].map((row, i) => row.val && (
+                <div key={i} style={{ background: "#fff", borderRadius: 8, padding: "8px 12px", border: `1px solid #DDE3EA` }}>
+                  <div style={{ fontSize: 9.5, fontWeight: 700, color: "#607080", textTransform: "uppercase", marginBottom: 3 }}>{row.label}</div>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: "#1A2B3C" }}>{row.val}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {startup.site_web && (
+            <div style={{ background: "#F8FAFC", borderRadius: 12, padding: "12px 16px", marginBottom: 16, border: `1px solid #DDE3EA` }}>
+              <div style={{ fontSize: 9.5, fontWeight: 700, color: "#607080", textTransform: "uppercase", marginBottom: 4 }}>Site web</div>
+              <a href={startup.site_web} target="_blank" rel="noopener noreferrer" style={{ color: "#FF7043", fontWeight: 600, textDecoration: "none" }}>{startup.site_web}</a>
+            </div>
+          )}
+
+          {startup.description && (
+            <div style={{ background: "#fff", borderRadius: 12, padding: "14px 16px", marginBottom: 16, border: `1px solid #DDE3EA` }}>
+              <div style={{ fontSize: 9.5, fontWeight: 700, color: "#607080", textTransform: "uppercase", marginBottom: 8 }}>Description</div>
+              <p style={{ fontSize: 13.5, color: "#334155", lineHeight: 1.75, margin: 0 }}>{startup.description}</p>
+            </div>
+          )}
+        </div>
+
+        <div style={{ padding: "14px 26px", borderTop: `1px solid #DDE3EA`, display: "flex", gap: 10, justifyContent: "flex-end", background: "#FAFCFE", borderRadius: "0 0 20px 20px" }}>
+          {startup.statut === "en_attente" && (
+            <>
+              <button className="btn btn-red" onClick={() => onRefuser(startup.id)}>Refuser</button>
+              <button className="btn btn-green" onClick={() => onValider(startup.id)}>Accepter</button>
+            </>
+          )}
+          <button className="btn btn-gray" onClick={onClose}>Fermer</button>
+        </div>
+      </div>
+    </div>
+  );
+}
 function ModalExpertDetail({ expert, onClose, onValider, onRefuser }: any) {
   const [loading, setLoading] = useState(false);
   const [extractedInfos, setExtractedInfos] = useState<any>(null);
@@ -2072,29 +2156,113 @@ function PodcastFormModal({podcast,onClose,onSave}:any){
 }
 
 function ArticleFormModal({editingArticle,onClose,onSave,categoriesPredefinies}:any){
-  const [form,setForm]=useState<any>({titre:editingArticle?.titre||"",description:editingArticle?.description||"",type:editingArticle?.type||"article",categorie:editingArticle?.categorie||"",statut:editingArticle?.statut||"brouillon",image:editingArticle?.image||"",pdf:editingArticle?.pdf||""});
-  const [articleImageFile,setArticleImageFile]=useState<File|null>(null);
-  const [articlePdfFile,setArticlePdfFile]=useState<File|null>(null);
-  const [imagePreview,setImagePreview]=useState(editingArticle?.image?`${BASE}/uploads/articles-img/${editingArticle.image}`:"");
-  const [pdfName,setPdfName]=useState(editingArticle?.pdf||"");
-  const [categorieAutre,setCategorieAutre]=useState(!!editingArticle?.categorie&&!categoriesPredefinies.includes(editingArticle?.categorie));
-  const [categoriePersonnalise,setCategoriePersonnalise]=useState(!categoriesPredefinies.includes(editingArticle?.categorie||"")?(editingArticle?.categorie||""):"");
-  const [uploading,setUploading]=useState(false);
-  const handleSubmit=async(e:React.FormEvent)=>{
+  const [form,setForm] = useState<any>({
+    titre: editingArticle?.titre || "",
+    description: editingArticle?.description || "",
+    type: editingArticle?.type || "article",
+    categorie: editingArticle?.categorie || "",
+    statut: editingArticle?.statut || "brouillon",
+    image: editingArticle?.image || "",
+    pdf: editingArticle?.pdf || ""
+  });
+  
+  const [articleImageFile,setArticleImageFile] = useState<File|null>(null);
+  const [articlePdfFile,setArticlePdfFile] = useState<File|null>(null);
+  const [imagePreview,setImagePreview] = useState(editingArticle?.image ? `${BASE}/uploads/articles-img/${editingArticle.image}` : "");
+  const [pdfName,setPdfName] = useState(editingArticle?.pdf || "");
+  
+  // État pour la catégorie "Autre"
+  const [categorieAutre, setCategorieAutre] = useState(false);
+  const [categoriePersonnalise, setCategoriePersonnalise] = useState("");
+  
+  const [uploading,setUploading] = useState(false);
+
+  // 🔥 RÉINITIALISATION QUAND editingArticle CHANGE (ouverture du modal)
+  useEffect(() => {
+    if (editingArticle) {
+      const cat = editingArticle.categorie || "";
+      const isAutre = cat && !categoriesPredefinies.includes(cat);
+      
+      setCategorieAutre(isAutre);
+      setCategoriePersonnalise(isAutre ? cat : "");
+      
+      setForm({
+        titre: editingArticle.titre || "",
+        description: editingArticle.description || "",
+        type: editingArticle.type || "article",
+        categorie: isAutre ? "" : cat,
+        statut: editingArticle.statut || "brouillon",
+        image: editingArticle.image || "",
+        pdf: editingArticle.pdf || ""
+      });
+      
+      setImagePreview(editingArticle.image ? `${BASE}/uploads/articles-img/${editingArticle.image}` : "");
+      setPdfName(editingArticle.pdf || "");
+    } else {
+      // Réinitialisation pour un nouvel article
+      setCategorieAutre(false);
+      setCategoriePersonnalise("");
+      setForm({
+        titre: "",
+        description: "",
+        type: "article",
+        categorie: "",
+        statut: "brouillon",
+        image: "",
+        pdf: ""
+      });
+      setImagePreview("");
+      setPdfName("");
+    }
+    setArticleImageFile(null);
+    setArticlePdfFile(null);
+  }, [editingArticle, categoriesPredefinies]); // ← Dépendance importante
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    let categorieFinale=form.categorie;
-    if(categorieAutre){categorieFinale=categoriePersonnalise;if(!categorieFinale.trim()){alert("Saisissez une categorie");return;}}
+    let categorieFinale = form.categorie;
+    if (categorieAutre) {
+      categorieFinale = categoriePersonnalise;
+      if (!categorieFinale.trim()) {
+        alert("Saisissez une catégorie");
+        return;
+      }
+    }
     setUploading(true);
-    const fd=new FormData();
-    Object.entries(form).forEach(([k,v])=>{if(v!==null&&v!==undefined&&k!=="categorie"&&k!=="image"&&k!=="pdf")fd.append(k,String(v));});
-    fd.append("categorie",categorieFinale);
-    if(articleImageFile)fd.append("image",articleImageFile);
-    if(articlePdfFile)fd.append("pdf",articlePdfFile);
-    const url=editingArticle?`${BASE}/articles/admin/${editingArticle.id}`:`${BASE}/articles/admin/create`;
-    try{const r=await fetch(url,{method:editingArticle?"PUT":"POST",headers:{Authorization:`Bearer ${localStorage.getItem("access_token")}`},body:fd});if(r.ok){onSave();onClose();}else{const err=await r.text();alert(`Erreur : ${err||"Sauvegarde echouee"}`);}}catch{alert("Erreur reseau");}
+    const fd = new FormData();
+    Object.entries(form).forEach(([k,v]) => {
+      if (v !== null && v !== undefined && k !== "categorie" && k !== "image" && k !== "pdf") {
+        fd.append(k, String(v));
+      }
+    });
+    fd.append("categorie", categorieFinale);
+    if (articleImageFile) fd.append("image", articleImageFile);
+    if (articlePdfFile) fd.append("pdf", articlePdfFile);
+    
+    const url = editingArticle ? `${BASE}/articles/admin/${editingArticle.id}` : `${BASE}/articles/admin/create`;
+    try {
+      const r = await fetch(url, {
+        method: editingArticle ? "PUT" : "POST",
+        headers: { Authorization: `Bearer ${localStorage.getItem("access_token")}` },
+        body: fd
+      });
+      if (r.ok) {
+        onSave();
+        onClose();
+        // 🔥 Réinitialiser après fermeture
+        setCategorieAutre(false);
+        setCategoriePersonnalise("");
+      } else {
+        const err = await r.text();
+        alert(`Erreur : ${err || "Sauvegarde echouee"}`);
+      }
+    } catch {
+      alert("Erreur reseau");
+    }
     setUploading(false);
   };
-  return(
+
+  return (
     <div className="modal-bg" onClick={onClose}>
       <div style={{background:C.white,borderRadius:20,width:"100%",maxWidth:900,maxHeight:"96vh",overflow:"hidden",display:"flex",flexDirection:"column",boxShadow:"0 28px 70px rgba(0,0,0,.22)"}} onClick={(e:any)=>e.stopPropagation()}>
         <div style={{background:`linear-gradient(135deg, ${C.sidebar}, ${C.blueM})`,padding:"18px 24px",display:"flex",alignItems:"center",justifyContent:"space-between",flexShrink:0}}>
@@ -2102,22 +2270,47 @@ function ArticleFormModal({editingArticle,onClose,onSave,categoriesPredefinies}:
             <div style={{width:44,height:44,borderRadius:12,background:"rgba(255,255,255,.15)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:16,color:"#fff",fontWeight:700}}>A</div>
             <div style={{color:"#fff",fontWeight:800,fontSize:17}}>{editingArticle?"Modifier":"Nouvel article"}</div>
           </div>
-          <button onClick={onClose} style={{background:"rgba(255,255,255,.15)",border:"none",borderRadius:10,width:36,height:36,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",color:"#fff",fontSize:15}}>×</button>
+          <button onClick={() => {
+            // 🔥 Réinitialiser à la fermeture
+            setCategorieAutre(false);
+            setCategoriePersonnalise("");
+            onClose();
+          }} style={{background:"rgba(255,255,255,.15)",border:"none",borderRadius:10,width:36,height:36,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",color:"#fff",fontSize:15}}>×</button>
         </div>
+        
         <form onSubmit={handleSubmit} style={{overflowY:"auto",flex:1}}>
           <div style={{padding:"22px 26px"}}>
             <div style={{display:"grid",gridTemplateColumns:"1fr 160px 200px 160px",gap:12,marginBottom:16}}>
               <div><label className="lbl">Titre *</label><input className="inp" required value={form.titre} onChange={e=>setForm({...form,titre:e.target.value})}/></div>
               <div><label className="lbl">Type</label><select className="inp" value={form.type} onChange={e=>setForm({...form,type:e.target.value})}><option value="article">Article</option><option value="conseil">Conseil</option></select></div>
-              <div>
-                <label className="lbl">Categorie</label>
-                <select className="inp" value={categorieAutre?"Autre":(form.categorie||"")} onChange={e=>{const val=e.target.value;if(val==="Autre"){setCategorieAutre(true);setForm({...form,categorie:""});}else{setCategorieAutre(false);setForm({...form,categorie:val});}}}>
-                  <option value="">Selectionner</option>
-                  {categoriesPredefinies.map((c:string)=><option key={c}>{c}</option>)}
-                  <option value="Autre">Autre...</option>
-                </select>
-                {categorieAutre&&<input type="text" className="inp" style={{marginTop:6}} placeholder="Categorie personnalisee" value={categoriePersonnalise} onChange={e=>setCategoriePersonnalise(e.target.value)}/>}
-              </div>
+          <div>
+  <label className="lbl">Categorie</label>
+<select className="inp" value={categorieAutre ? "Autre" : (form.categorie || "")} onChange={e => {
+  const val = e.target.value;
+  if (val === "Autre") {
+    setCategorieAutre(true);
+    setForm(prev => ({ ...prev, categorie: "" }));
+  } else {
+    setCategorieAutre(false);
+    setForm(prev => ({ ...prev, categorie: val }));
+    setCategoriePersonnalise("");
+  }
+}}>
+  <option value="">Selectionner</option>
+  {categoriesPredefinies.map((c:string) => <option key={c}>{c}</option>)}
+  <option value="Autre">Autre...</option>  {/* ← UN SEUL "Autre" */}
+</select>
+{categorieAutre && (
+  <input 
+    type="text" 
+    className="inp" 
+    style={{marginTop:6}} 
+    placeholder="Categorie personnalisee" 
+    value={categoriePersonnalise} 
+    onChange={e => setCategoriePersonnalise(e.target.value)}
+  />
+)}
+</div>
               <div><label className="lbl">Statut</label><select className="inp" value={form.statut} onChange={e=>setForm({...form,statut:e.target.value})}><option value="brouillon">Brouillon</option><option value="publie">Publie</option></select></div>
             </div>
             <div style={{marginBottom:18}}>
@@ -2142,7 +2335,12 @@ function ArticleFormModal({editingArticle,onClose,onSave,categoriesPredefinies}:
             </div>
           </div>
           <div style={{padding:"14px 26px 18px",borderTop:`1px solid ${C.border}`,display:"flex",gap:10,justifyContent:"flex-end",alignItems:"center",background:"#FAFCFE",flexShrink:0}}>
-            <button type="button" className="btn btn-gray" onClick={onClose}>Annuler</button>
+            <button type="button" className="btn btn-gray" onClick={() => {
+              // 🔥 Réinitialiser à l'annulation
+              setCategorieAutre(false);
+              setCategoriePersonnalise("");
+              onClose();
+            }}>Annuler</button>
             <button type="submit" className="btn btn-teal" disabled={uploading}>{uploading?"Envoi en cours...":(editingArticle?"Enregistrer":"Creer l'article")}</button>
           </div>
         </form>
@@ -4360,7 +4558,36 @@ export default function DashboardAdmin() {
       .finally(() => setLoadingAuth(false));
   }, []);
 
-  async function loadAll() { setLoading(true); try { const [e, s, t] = await Promise.all([fetch(`${BASE}/admin/experts?_=${Date.now()}`, { headers: hdr() }).then(r => r.json()), fetch(`${BASE}/admin/startups?_=${Date.now()}`, { headers: hdr() }).then(r => r.json()), fetch(`${BASE}/temoignages/all?_=${Date.now()}`, { headers: hdr() }).then(r => r.json())]); setExperts(Array.isArray(e) ? e : []); setStartups(Array.isArray(s) ? s : []); setTemoignages(Array.isArray(t) ? t : []); } catch { notify("Erreur chargement", false); } setLoading(false); }
+  // Dans DashboardAdmin - ligne ~2500
+async function loadAll() {
+  setLoading(true);
+  try {
+    const [e, s, t] = await Promise.all([
+      fetch(`${BASE}/admin/experts?_=${Date.now()}`, { headers: hdr() })
+        .then(r => r.json())
+        .then(data => {
+          // 🔥 AJOUTER CETTE LOG POUR VÉRIFIER
+          console.log('Experts chargés avec scores:', data.map((ex: any) => ({
+            id: ex.id,
+            nom: ex.user?.nom,
+            score: ex.cv_analysis_score
+          })));
+          return data;
+        }),
+      fetch(`${BASE}/admin/startups?_=${Date.now()}`, { headers: hdr() })
+        .then(r => r.json()),
+      fetch(`${BASE}/temoignages/all?_=${Date.now()}`, { headers: hdr() })
+        .then(r => r.json())
+    ]);
+    
+    setExperts(Array.isArray(e) ? e : []);
+    setStartups(Array.isArray(s) ? s : []);
+    setTemoignages(Array.isArray(t) ? t : []);
+  } catch {
+    notify("Erreur chargement", false);
+  }
+  setLoading(false);
+}
   async function loadFormations() { const token = localStorage.getItem("access_token"); const res = await fetch("http://localhost:3001/formations/admin/all", { headers: { Authorization: `Bearer ${token}` } }); const data = await res.json(); setFormations(data); }
   async function loadPodcasts() { try { const r = await fetch(`${BASE}/admin/podcasts/all?_=${Date.now()}`, { headers: hdr() }); let all = r.ok ? await r.json() : []; all = all.filter((p: any) => p.type_media === "video" || !p.type_media); setPodcasts(all); } catch { setPodcasts([]); } }
   async function loadDemandes() { try { const r = await fetch(`${BASE}/demandes-service/all?_=${Date.now()}`, { headers: hdr() }); setDemandes(r.ok ? await r.json() : []); } catch { setDemandes([]); } }
@@ -4478,8 +4705,17 @@ export default function DashboardAdmin() {
       `}</style>
 
       {toast.text && <div style={{ position: "fixed", top: 18, right: 18, zIndex: 9999, background: C.white, border: `1px solid ${toast.ok ? C.greenM + "50" : C.red + "50"}`, borderLeft: `4px solid ${toast.ok ? C.greenM : C.red}`, color: toast.ok ? C.green : C.red, borderRadius: 12, padding: "13px 18px", fontWeight: 600, fontSize: 13, boxShadow: "0 10px 36px rgba(0,0,0,.09)", maxWidth: 360, animation: "slideIn .2s ease" }}>{toast.text}</div>}
-
-      {selectedExpert && <ModalExpertDetail expert={selectedExpert} onClose={() => setSelectedExpert(null)} onValider={(id: number) => valider("experts", id)} onRefuser={(id: number) => refuser("experts", id)} />}
+{selectedExpert && <ModalExpertDetail 
+  expert={selectedExpert} 
+  onClose={() => setSelectedExpert(null)} 
+  onValider={(id: number) => valider("experts", id)} 
+  onRefuser={(id: number) => refuser("experts", id)}
+  onScoreSaved={() => {
+    // 🔥 AJOUTER CETTE FONCTION
+    loadAll(); // Recharger tous les experts
+    notify("✅ Score sauvegardé ! L'histogramme est maintenant visible.");
+  }}
+/>}
       {selectedStartup && <ModalStartupDetail startup={selectedStartup} onClose={() => setSelectedStartup(null)} onValider={(id: number) => valider("startups", id)} onRefuser={(id: number) => refuser("startups", id)} />}
       {selectedDemande && <ModalDemandeService demande={selectedDemande} experts={experts} onNotifierExperts={notifierExperts} onAccepterFormation={accepterFormationDemande} onRefuserFormation={refuserFormationDemande} onClose={() => { setSelectedDemande(null); }} getDemandeDomaine={getDemandeDomaine} setSelectedExpertProfile={setSelectedExpertProfile} devisList={devisCache[selectedDemande?.id] || []} onLoadDevis={loadDevisForDemande} />}
       {selectedExpertProfile && <ModalExpertDetail expert={selectedExpertProfile} onClose={() => setSelectedExpertProfile(null)} onValider={(id: number) => valider("experts", id)} onRefuser={(id: number) => refuser("experts", id)} />}
